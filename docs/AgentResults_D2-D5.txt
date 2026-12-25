@@ -1,0 +1,51 @@
+Tổng hợp từ git log, KHÔNG phải agent output thật.
+Tiếp nối AgentResults_D1.txt (R1 → R33).
+[R34] D2.1: DbContext + Factory + OnModelCreating. Build pass.
+[R35] D2.2: UserConfiguration + RoleConfiguration. Build pass.
+[R36] D2.3: 6 config Game/Genre/Tag/Language/Build/Key. Build pass.
+[R37] D2.4: 5 config Order/Item/Wallet/Transaction/TopUp. Build pass.
+[R38] D2.5: 5 config Review/Comment/Achievement/UA/Wishlist. Build pass.
+[R39] D2.6: 3 config PlaySession/SystemConfig/LogEntry. Đủ 21 config.
+[R40] D2.7: Migration Init + 5 quyết định D2. Build pass.
+[R41] D2.8: DbSeeder 222 dòng + BCrypt DAL. Build pass.
+[R42] D2.9: DI qua BLL + Program.cs. UI sạch DAL. Build pass.
+[R43] D2.10 P1: Build pass, TODO D3, PipeHubDb chưa tồn tại.
+[R44] D2.10 P2: 12 bảng khớp, N-N khớp, commit D2.
+[R45] D2.11: Thêm 2 quyết định D2, commit aacc5fc.
+[R46] D2.13: DbSeeder transaction + full seed. Build pass.
+[R47] D2.13 P2: Drop DB cũ, xác nhận xóa.
+[R48] D2.13 P3: 19 bảng khớp, ví khớp txn, commit 5d716b0.
+[R49] D2.14: MessageBox catch khởi động. Hỏi lại do prompt cắt.
+[R50] D2.15-16: Review HasFilter + 4 quyết định D2. Build pass.
+[R51] D2.17-18: Migration filter, seeder ngày rải, commit bd3e431.
+[R52] D3.1: Result + AppException. Build pass.
+[R53] D3.2: PasswordHasher + CurrentUserContext. Build pass.
+[R54] D3.3: 4 DTO + UserMapping. Build pass.
+[R55] D3.4: 3 interface IAuth/ILog/ISystemConfig. Gửi trùng, đã xong.
+[R56] D3.5: AuthService login/register/changepassword. Fix CS0103 using.
+[R57] D3.6: LogService + SystemConfigService cache. Build pass.
+[R58] D3.7: DI wiring 4 service + EF info OK. Build pass.
+[R59] D3.8a: LoginForm code-first 166 dòng. Build pass.
+[R60] D3.8b1: RegisterForm + ChangePasswordForm. Build pass.
+[R61] D3.8b2: DI 3 form + Run LoginForm. F5 test OK.
+[R62] D3.9: MainForm MDI + menu theo role. Xóa tay Form1.
+[R63] D3.10: Build sạch, arch sạch, commit D3 583a7d6.
+[R64] D3.11-13: Fix logout, DTO, DPI, DecisionLog Hybrid. Test OK.
+[R65] D4.1: 10 file Repository/UnitOfWork. Build pass.
+[R66] D4.2: GameService 9 method + DTO/Mapping. Build pass.
+[R67] D4.3: WalletService topup/duyệt transaction. Build pass.
+[R68] D4.4: OrderDto + IOrderService interface. Build pass.
+[R69] D4.5: OrderService.PurchaseAsync atomic. Build pass.
+[R70] D4.6: KeyService QR + sinh key. Build pass.
+[R71] D4.7: DI wiring 4 service Transient. Build pass.
+[R72] D4.8a: Project Tests + Sqlite + NSubstitute. Mở quyền edit.
+[R73] D4.8b: 3 test fail RowVersion SQLite, fix override, 4/4 pass.
+[R74] D4.10: Build+test+arch sạch, commit D4 9aa5609.
+[R75] D4.11: Resx có binary nên dừng, commit 2 file 054cbaf.
+[R76] D5.1: DebounceTimer + ShortcutHelper. Build pass.
+[R77] D5.2: BaseCrudForm abstract, xóa field thừa. Build pass.
+[R78] D5.3: StoreForm lỗi using, fix xong. Build pass.
+[R79] D5.4: WalletForm fix spec Placeholder, build 6 warning.
+[R80] D5.5: GameDetailForm + wire, bỏ dòng resolve thừa. Build 6.
+[R81] D5.6: DI + menu MDI Child + xóa TODO. Build pass.
+[R82] D5.7-8: Commit D5, thu thập + sinh log D2-D5.

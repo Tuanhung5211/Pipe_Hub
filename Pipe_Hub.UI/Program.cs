@@ -63,6 +63,13 @@ internal static class Program
                     services.AddTransient<Pipe_Hub.UI.Forms.Auth.ChangePasswordForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Main.MainForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Player.StoreForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Player.SearchForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Player.CartForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Player.MyNotificationsForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Player.WishlistForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Player.StorefrontForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.AiSpecsForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.SupportForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Player.WalletForm>();
                     services.AddTransient<Pipe_Hub.UI.Controls.ReviewPanel>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Player.LibraryForm>();
@@ -88,6 +95,7 @@ internal static class Program
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.DashboardForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.ReportForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.ChatForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.ControlsDemoForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.MapForm>();
                 })
                 .Build();
@@ -97,7 +105,11 @@ internal static class Program
 
             // 5. Chạy app
             ApplicationConfiguration.Initialize();
-            Application.Run(host.Services.GetRequiredService<Pipe_Hub.UI.Forms.Auth.LoginForm>());
+            // PIPEHUB_DEMO=1: chạy form thử control T3c thay cho màn hình đăng nhập.
+            var startForm = Environment.GetEnvironmentVariable("PIPEHUB_DEMO") == "1"
+                ? (Form)host.Services.GetRequiredService<Pipe_Hub.UI.Forms.Shared.ControlsDemoForm>()
+                : host.Services.GetRequiredService<Pipe_Hub.UI.Forms.Auth.LoginForm>();
+            Application.Run(startForm);
         }
         catch (Exception ex)
         {

@@ -17,6 +17,10 @@ public class Result
     }
 
     public static Result Success() => new(true, null);
+
+    /// <summary>Thành công kèm thông báo hiển thị cho người dùng.</summary>
+    public static Result Success(string message) => new(true, message);
+
     public static Result Failure(string errorMessage) => new(false, errorMessage);
 }
 

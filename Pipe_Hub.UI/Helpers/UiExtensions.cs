@@ -17,8 +17,18 @@ public static class UiExtensions
         }
         catch (AppException ex)
         {
-            MessageBox.Show(owner, ex.Message, "Thông báo",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            // Form có thể đã bị dispose khi người dùng chuyển trang trong lúc đang tải:
+            // hiện MessageBox gắn với owner đã dispose sẽ ném ObjectDisposedException
+            // và lọt lên handler toàn cục — khi đó chỉ ghi log, không hiện dialog.
+            if (CanShowDialog(owner))
+            {
+                MessageBox.Show(owner, ex.Message, "Thông báo",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else
+            {
+                Log.Warning(ex, "Lỗi nghiệp vụ nhưng form đã đóng, bỏ qua dialog trong {Owner}", owner.GetType().Name);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -27,10 +37,16 @@ public static class UiExtensions
         catch (Exception ex)
         {
             Log.Error(ex, "Lỗi không lường trước trong {Owner}", owner.GetType().Name);
-            MessageBox.Show(owner,
-                "Đã xảy ra lỗi. Vui lòng thử lại hoặc kiểm tra file log.",
-                "Lỗi",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (CanShowDialog(owner))
+            {
+                MessageBox.Show(owner,
+                    "Đã xảy ra lỗi. Vui lòng thử lại hoặc kiểm tra file log.",
+                    "Lỗi",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
+
+    private static bool CanShowDialog(Control? owner) =>
+        owner is not null && !owner.IsDisposed && !owner.Disposing && owner.IsHandleCreated;
 }

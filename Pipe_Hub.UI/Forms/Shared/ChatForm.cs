@@ -20,6 +20,7 @@ public class ChatForm : Form
     {
         _chatService = chatService;
         InitializeComponents();
+        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
 
         // Tin nhắn chào mừng của Bot
         AppendMessage("Xin chào! Tôi là trợ lý ảo. Bạn cần giúp gì?", isUser: false);
@@ -89,7 +90,8 @@ public class ChatForm : Form
         pnlInput.Controls.Add(_btnSend);
 
         // ===== Thanh trạng thái =====
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom };
+        // T14 mục 1: chỉ giữ StatusStrip của MainForm.
+        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
         _lblStatus = new ToolStripStatusLabel("Sẵn sàng")
         {
             Spring = true,

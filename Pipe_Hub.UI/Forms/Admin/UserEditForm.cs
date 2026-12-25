@@ -33,6 +33,7 @@ public class UserEditForm : Form
         _isEdit = existingUser is not null;
 
         InitializeComponents();
+        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
 
         Load += async (s, e) => await LoadRolesAsync();
     }

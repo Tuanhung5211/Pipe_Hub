@@ -22,6 +22,8 @@ public class ReviewPanel : UserControl
     private DataGridView _grid = null!;
     private Button _btnAddEdit = null!;
     private Button _btnDelete = null!;
+    private Button _btnHelpful = null!;
+    private Button _btnFunny = null!;
     private Label _lblStatus = null!;
 
     public ReviewPanel()
@@ -82,7 +84,23 @@ public class ReviewPanel : UserControl
         };
         _btnDelete.Click += BtnDelete_Click;
 
-        pnlButtons.Controls.AddRange(new Control[] { _btnAddEdit, _btnDelete });
+        _btnHelpful = new Button
+        {
+            Text = "👍 Hữu ích",
+            Size = new Size(130, 28),
+            Location = new Point(220, 3)
+        };
+        _btnHelpful.Click += BtnHelpful_Click;
+
+        _btnFunny = new Button
+        {
+            Text = "😂 Vui cười",
+            Size = new Size(130, 28),
+            Location = new Point(360, 3)
+        };
+        _btnFunny.Click += BtnFunny_Click;
+
+        pnlButtons.Controls.AddRange(new Control[] { _btnAddEdit, _btnDelete, _btnHelpful, _btnFunny });
 
         _grid = new DataGridView
         {
@@ -103,7 +121,7 @@ public class ReviewPanel : UserControl
         // Custom cell format cho rating → hiển thị sao (đăng ký 1 lần duy nhất)
         _grid.CellFormatting += (s, e) =>
         {
-            if (e.ColumnIndex == 1 && e.Value is int rating)
+            if (e.ColumnIndex >= 0 && _grid.Columns[e.ColumnIndex].Name == "colRating" && e.Value is int rating)
             {
                 e.Value = new string('★', rating) + new string('☆', 5 - rating);
                 e.FormattingApplied = true;
@@ -124,6 +142,10 @@ public class ReviewPanel : UserControl
         Controls.Add(pnlButtons);
         Controls.Add(_lblAverage);
         Controls.Add(_lblHeader);
+
+        // Theme Frosty cho panel; handler và dữ liệu review giữ nguyên.
+        FrostyTheme.ApplyAll(this);
+        _lblHeader.ForeColor = FrostyTheme.Accent;
     }
 
     public async Task RefreshAsync()
@@ -141,7 +163,11 @@ public class ReviewPanel : UserControl
             if (reviews.Count == 0)
                 _lblAverage.Text = "Chưa có đánh giá";
             else
-                _lblAverage.Text = $"★ {avg:F1}/5 ({reviews.Count} đánh giá)";
+            {
+                var positive = reviews.Count(r => r.Rating >= 4);
+                var pct = positive * 100 / reviews.Count;
+                _lblAverage.Text = $"★ {avg:F1}/5 · {pct}% tích cực ({reviews.Count} đánh giá)";
+            }
 
             UpdateButtons();
             _lblStatus.Text = $"{reviews.Count} đánh giá";
@@ -165,16 +191,25 @@ public class ReviewPanel : UserControl
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Người đánh giá",
-            DataPropertyName = "Username",
-            FillWeight = 20
+            Name = "colId",
+            HeaderText = "Id",
+            DataPropertyName = "Id",
+            Visible = false
         });
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
+            HeaderText = "Người đánh giá",
+            DataPropertyName = "Username",
+            FillWeight = 18
+        });
+
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "colRating",
             HeaderText = "Sao",
             DataPropertyName = "Rating",
-            FillWeight = 10,
+            FillWeight = 9,
             DefaultCellStyle = new DataGridViewCellStyle
             {
                 Alignment = DataGridViewContentAlignment.MiddleCenter
@@ -186,7 +221,23 @@ public class ReviewPanel : UserControl
         {
             HeaderText = "Nội dung",
             DataPropertyName = "Content",
-            FillWeight = 50
+            FillWeight = 38
+        });
+
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Hữu ích",
+            DataPropertyName = "HelpfulCount",
+            FillWeight = 9,
+            DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
+        });
+
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Vui cười",
+            DataPropertyName = "FunnyCount",
+            FillWeight = 9,
+            DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter }
         });
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -237,7 +288,8 @@ public class ReviewPanel : UserControl
         using var dialog = BuildReviewDialog();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
-        var rating = (int)dialog.Controls["numRating"]!.Tag!;
+        // Chỉ 2 lựa chọn như web: Tích cực (5) hoặc Không tích cực (1).
+        var rating = (dialog.Controls["rbPositive"] as RadioButton)?.Checked == true ? 5 : 1;
         var content = (string)dialog.Controls["txtContent"]!.Tag!;
 
         try
@@ -268,6 +320,53 @@ public class ReviewPanel : UserControl
         {
             MessageBox.Show(ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+    }
+
+    private async void BtnHelpful_Click(object? sender, EventArgs e) => await VoteSelectedAsync("helpful");
+
+    private async void BtnFunny_Click(object? sender, EventArgs e) => await VoteSelectedAsync("funny");
+
+    private async Task VoteSelectedAsync(string voteType)
+    {
+        if (_reviewService is null) return;
+
+        var reviewId = GetSelectedReviewId();
+        if (reviewId is null)
+        {
+            MessageBox.Show("Vui lòng chọn 1 đánh giá để bình chọn.", "Đánh giá",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        try
+        {
+            var result = await _reviewService.VoteAsync(reviewId.Value, voteType);
+            if (!result.IsSuccess)
+            {
+                MessageBox.Show(result.ErrorMessage ?? "Không bình chọn được.",
+                    "Đánh giá", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            await RefreshAsync();
+        }
+        catch (AppException ex)
+        {
+            MessageBox.Show(ex.Message, "Đánh giá", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "ReviewPanel.VoteAsync error");
+            MessageBox.Show("Không thể bình chọn. Vui lòng thử lại.", "Lỗi",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private int? GetSelectedReviewId()
+    {
+        if (_grid.SelectedRows.Count == 0) return null;
+        var cell = _grid.SelectedRows[0].Cells["colId"].Value;
+        return cell is int id ? id : null;
     }
 
     private async void BtnDelete_Click(object? sender, EventArgs e)
@@ -312,35 +411,41 @@ public class ReviewPanel : UserControl
 
         var lblRating = new Label
         {
-            Text = "Đánh giá (1-5 sao):",
+            Text = "Đánh giá của bạn:",
             Location = new Point(20, 20),
             Size = new Size(150, 25)
         };
 
-        var numRating = new NumericUpDown
+        var rbPositive = new RadioButton
         {
-            Name = "numRating",
-            Location = new Point(180, 20),
-            Size = new Size(80, 25),
-            Minimum = 1,
-            Maximum = 5,
-            Value = _myReview?.Rating ?? 5,
-            Tag = _myReview?.Rating ?? 5
+            Name = "rbPositive",
+            Text = "👍 Tích cực",
+            Location = new Point(180, 18),
+            Width = 170,
+            Checked = _myReview is null || _myReview.Rating >= 4
         };
-        numRating.ValueChanged += (s, e) => numRating.Tag = (int)numRating.Value;
+
+        var rbNegative = new RadioButton
+        {
+            Name = "rbNegative",
+            Text = "👎 Không tích cực",
+            Location = new Point(180, 46),
+            Width = 170,
+            Checked = _myReview is not null && _myReview.Rating < 4
+        };
 
         var lblContent = new Label
         {
             Text = "Nội dung:",
-            Location = new Point(20, 60),
+            Location = new Point(20, 80),
             Size = new Size(150, 25)
         };
 
         var txtContent = new TextBox
         {
             Name = "txtContent",
-            Location = new Point(20, 85),
-            Size = new Size(340, 120),
+            Location = new Point(20, 105),
+            Size = new Size(340, 100),
             Multiline = true,
             ScrollBars = ScrollBars.Vertical,
             MaxLength = 2000,
@@ -366,11 +471,12 @@ public class ReviewPanel : UserControl
         };
 
         dialog.Controls.AddRange(new Control[] {
-            lblRating, numRating, lblContent, txtContent, btnOk, btnCancel
+            lblRating, rbPositive, rbNegative, lblContent, txtContent, btnOk, btnCancel
         });
         dialog.AcceptButton = btnOk;
         dialog.CancelButton = btnCancel;
 
+        FrostyTheme.ApplyAll(dialog);
         return dialog;
     }
 }

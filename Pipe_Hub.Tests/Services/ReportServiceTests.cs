@@ -193,6 +193,105 @@ public class ReportServiceTests : IAsyncLifetime
         Assert.Empty(result);
     }
 
+    [Fact]
+    public async Task GetRevenueByMonthAsync_GroupsCompletedOrdersByLocalMonthAscending()
+    {
+        SetAdmin();
+        var service = CreateService();
+
+        var result = await service.GetRevenueByMonthAsync(12);
+
+        // Đơn Pending (50.000) bị loại; 3 đơn Completed cùng tháng hiện tại cộng dồn = 600.000.
+        // Thứ tự tăng dần theo thời gian để biểu đồ chạy trái → phải.
+        Assert.NotEmpty(result);
+        Assert.Equal(600_000m, result.Sum(r => r.TotalRevenue));
+        Assert.All(result, r => Assert.True(r.TotalRevenue > 0));
+        for (var i = 1; i < result.Count; i++)
+        {
+            var prev = (result[i - 1].Year, result[i - 1].Month);
+            var curr = (result[i].Year, result[i].Month);
+            Assert.True(curr.CompareTo(prev) > 0);
+        }
+    }
+
+    [Fact]
+    public async Task GetCcuByDayAsync_WithoutSessions_ReturnsEmpty()
+    {
+        SetAdmin();
+        var service = CreateService();
+
+        var result = await service.GetCcuByDayAsync(7);
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public async Task GetCcuByDayAsync_WhenPlayer_ThrowsAppException()
+    {
+        SetPlayer();
+        var service = CreateService();
+
+        await Assert.ThrowsAsync<AppException>(() => service.GetCcuByDayAsync(7));
+    }
+
+    [Fact]
+    public async Task GetGameCountByGenreAsync_WithGenreLinkedGames_ReturnsCountsExcludingDeleted()
+    {
+        SetAdmin();
+
+        await using (var ctx = _factory.CreateDbContext())
+        {
+            var publisher = new User
+            {
+                Username = "genrepub",
+                Email = "genrepub@test.local",
+                PasswordHash = "ignored",
+                FullName = "Genre Publisher",
+                RoleId = ctx.Roles.First(r => r.Name == "Player").Id,
+                IsActive = true
+            };
+            ctx.Users.Add(publisher);
+            await ctx.SaveChangesAsync();
+
+            var genre = new Genre { Name = "Action", Description = "Hành động" };
+            ctx.Genres.Add(genre);
+            await ctx.SaveChangesAsync();
+
+            var game1 = new Game
+            {
+                Title = "Genre Game 1",
+                Description = "test",
+                Price = 100_000m,
+                Status = GameStatus.Approved,
+                PublisherId = publisher.Id,
+                IsDeleted = false
+            };
+            var game2 = new Game
+            {
+                Title = "Genre Game Deleted",
+                Description = "test",
+                Price = 100_000m,
+                Status = GameStatus.Approved,
+                PublisherId = publisher.Id,
+                IsDeleted = true
+            };
+            ctx.Games.AddRange(game1, game2);
+            await ctx.SaveChangesAsync();
+
+            // Liên kết N-N Game–Genre là shadow join table (GamesId/GenresId) — không có DbSet riêng.
+            ctx.Database.ExecuteSqlRaw(
+                "INSERT INTO GameGenres (GamesId, GenresId) VALUES ({0}, {1}), ({2}, {1})",
+                game1.Id, genre.Id, game2.Id);
+            await ctx.SaveChangesAsync();
+        }
+
+        var service = CreateService();
+        var result = await service.GetGameCountByGenreAsync();
+
+        var action = Assert.Single(result, g => g.GenreName == "Action");
+        Assert.Equal(1, action.GameCount);
+    }
+
     private class TestDbContextFactory : IDbContextFactory<PipeHubDbContext>
     {
         private readonly DbContextOptions<PipeHubDbContext> _options;

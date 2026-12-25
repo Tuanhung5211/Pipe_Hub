@@ -45,6 +45,13 @@ public class LoginForm : Form
 
         Text = "Pipe Hub — Đăng nhập";
         StartPosition = FormStartPosition.CenterScreen;
+
+        // Chế độ test ngầm (script CI/Kiểm tra tự động): đặt cửa sổ ngoài màn hình ngay từ đầu.
+        if (Environment.GetEnvironmentVariable("PIPEHUB_OFFSCREEN") == "1")
+        {
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-3200, -200);
+        }
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -97,17 +104,20 @@ public class LoginForm : Form
         _chkShowPassword = new CheckBox
         {
             Text = "Hiện mật khẩu",
-            Location = new Point(170, 157),
+            // FINAL2: cách ô mật khẩu 8px (trước đây 2px) — tránh chồng lấn mép ô khi phóng DPI.
+            Location = new Point(170, 163),
             Size = new Size(180, 20)
         };
         _chkShowPassword.CheckedChanged += (s, e) =>
             _txtPassword.UseSystemPasswordChar = !_chkShowPassword.Checked;
 
+        // FINAL2: ApplyAll đổi font nút thành HeaderFont (10pt đậm) nên nút 90px cắt chữ
+        // "Đăng nhập" thành "Đăng" — nới bề rộng hai nút lên 110px và lùi sang trái cho cân.
         _btnLogin = new Button
         {
             Text = "Đăng nhập",
-            Location = new Point(170, 180),
-            Size = new Size(90, 32),
+            Location = new Point(155, 188),
+            Size = new Size(110, 32),
             BackColor = Color.FromArgb(0, 120, 215),
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat
@@ -117,8 +127,8 @@ public class LoginForm : Form
         _btnRegister = new Button
         {
             Text = "Đăng ký",
-            Location = new Point(260, 180),
-            Size = new Size(90, 32)
+            Location = new Point(272, 188),
+            Size = new Size(110, 32)
         };
         _btnRegister.Click += BtnRegister_Click;
 
@@ -129,6 +139,10 @@ public class LoginForm : Form
             _lblTitle, lblUsername, _txtUsername, lblPassword, _txtPassword,
             _chkShowPassword, _btnLogin, _btnRegister
         });
+
+        // Theme đăng nhập đồng bộ với MainForm/StoreForm/GameDetailForm.
+        FrostyTheme.ApplyAll(this);
+        _lblTitle.ForeColor = FrostyTheme.Accent;
     }
 
     private void TxtUsername_Validating(object? sender, CancelEventArgs e)

@@ -13,4 +13,9 @@ public interface ILibraryService
     /// Tổng thời gian chơi (phút) của user hiện tại cho 1 game.
     /// </summary>
     Task<int> GetTotalPlaytimeAsync(int gameId);
+
+    /// <summary>
+    /// Ghi một phiên chơi của user hiện tại (T6: nút DỪNG ở Thư viện) vào bảng PlaySessions có sẵn.
+    /// </summary>
+    Task RecordPlaySessionAsync(int gameId, DateTime startedAt, DateTime endedAt);
 }

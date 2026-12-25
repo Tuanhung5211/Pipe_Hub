@@ -36,6 +36,7 @@ public class PublisherReportForm : Form
         _pdfBuilder = pdfBuilder;
 
         InitializeComponents();
+        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
     }
 
     private void InitializeComponents()
@@ -125,7 +126,8 @@ public class PublisherReportForm : Form
         pnlActions.Controls.Add(_btnExportPdf);
 
         // ===== StatusStrip =====
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom };
+        // T14 mục 1: chỉ giữ StatusStrip của MainForm.
+        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
         _lblStatus = new ToolStripStatusLabel("Sẵn sàng") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
         _statusStrip.Items.Add(_lblStatus);
 

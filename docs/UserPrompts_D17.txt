@@ -1,0 +1,8 @@
+# USER PROMPTS — PIPE_HUB (D17)
+
+> Bắt đầu: 2026-10-22
+> Tiếp nối UserPrompts_D16.txt.
+
+[Task 1 — D17.1] Tạo DTO PlayerAchievementDto (AchievementId, Name, Description, GameTitle, UnlockedAt); thêm GetMyAchievementsAsync vào IAchievementService + AchievementService (check login, query UserAchievement của user, Include Achievement -> Game, OrderByDescending UnlockedAt); không UI, không DI, không menu, không commit.
+[Task 2 — D17.2] Tạo PlayerAchievementForm (Forms/Player, kế thừa Form không BaseCrudForm, inject IAchievementService, ClientSize 900x550): ToolStrip chỉ "Làm mới" + Search (debounce 300ms, Ctrl+F/F5), Grid read-only 4 cột (Tên/Game/Mô tả/Ngày đạt dd/MM/yyyy HH:mm), StatusStrip đếm số thành tích, filter client-side theo Name + GameTitle, Dispose debounce; không DI, không wire menu, không commit.
+[Task 3 — D17.3] DI PlayerAchievementForm trong Program.cs; chèn menu "Thành tích của tôi" → OpenMdiChild<PlayerAchievementForm> trước placeholder "Bản đồ cộng đồng" trong BuildPlayerMenu; build + test; commit D17 "D17: Player Achievement UI (view unlocked achievements)" (không push, không add .resx/docs/opencode.json).

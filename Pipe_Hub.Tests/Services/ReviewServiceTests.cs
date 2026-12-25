@@ -374,6 +374,60 @@ public class ReviewServiceTests : IAsyncLifetime
     }
 
     // ===========================================================
+    // Test 11: VoteAsync helpful → tăng đếm, bấm lại → hủy, đổi sang funny
+    // ===========================================================
+    [Fact]
+    public async Task VoteAsync_TogglesAndSwitches()
+    {
+        var reviewId = await InsertReviewAsync(_otherId, 5, "Review người khác");
+        var service = new ReviewService(_factory, _currentUser, _logService);
+
+        var first = await service.VoteAsync(reviewId, "helpful");
+        Assert.True(first.IsSuccess);
+        Assert.Equal(1, first.Data!.HelpfulCount);
+        Assert.Equal(0, first.Data.FunnyCount);
+
+        var toggled = await service.VoteAsync(reviewId, "helpful");
+        Assert.True(toggled.IsSuccess);
+        Assert.Equal(0, toggled.Data!.HelpfulCount);
+
+        var switched = await service.VoteAsync(reviewId, "funny");
+        Assert.True(switched.IsSuccess);
+        Assert.Equal(0, switched.Data!.HelpfulCount);
+        Assert.Equal(1, switched.Data.FunnyCount);
+    }
+
+    // ===========================================================
+    // Test 12: VoteAsync cho review của chính mình → Failure
+    // ===========================================================
+    [Fact]
+    public async Task VoteAsync_OwnReview_ReturnsFailure()
+    {
+        var reviewId = await InsertReviewAsync(_playerId, 5, "Review của tôi");
+        var service = new ReviewService(_factory, _currentUser, _logService);
+
+        var result = await service.VoteAsync(reviewId, "helpful");
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("chính mình", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ===========================================================
+    // Test 13: CreateAsync rating 1 → IsRecommended = false (đồng bộ 2 lựa chọn)
+    // ===========================================================
+    [Fact]
+    public async Task CreateAsync_NegativeRating_SetsNotRecommended()
+    {
+        await SetupPurchaseAsync(_playerId, "REVIEW-NEG-001");
+        var service = new ReviewService(_factory, _currentUser, _logService);
+
+        var result = await service.CreateAsync(_gameId, 1, "Không hay");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(false, result.Data!.IsRecommended);
+    }
+
+    // ===========================================================
     // Custom Factory cho test (dùng connection đang mở)
     // ===========================================================
     private class TestDbContextFactory : IDbContextFactory<PipeHubDbContext>

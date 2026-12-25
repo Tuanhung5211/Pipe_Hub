@@ -1,0 +1,8 @@
+# USER PROMPTS — PIPE_HUB (D9)
+
+> Bắt đầu: 2026-10-18
+
+[Task 1 — D9.1] Tạo GameManagementForm + GameEditForm (CRUD game cơ bản cho Publisher: Title/Price/Description + nút Gửi duyệt).
+[Task 2 — D9.2] Fix nhỏ D9.1 (xóa cột "Đã xóa", thêm confirm "Gửi duyệt") + tạo IBuildService/BuildService/BuildDto/BuildEditForm/BuildForm (quản lý GameBuild cho Publisher).
+[Task 3 — D9.3] DI (IBuildService + 2 form Publisher) + wire menu Publisher (Quản lý game, Bản phát hành) + commit D9.
+[Task 4 — D9.3-1] Kiểm tra tài khoản seed + tạo Publisher mới qua UI.

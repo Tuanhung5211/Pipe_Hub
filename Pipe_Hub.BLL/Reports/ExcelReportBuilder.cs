@@ -9,7 +9,7 @@ namespace Pipe_Hub.BLL.Reports;
 /// </summary>
 public class ExcelReportBuilder : IReportBuilder
 {
-    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu")
+    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null)
     {
         return Task.Run(() =>
         {
@@ -60,6 +60,9 @@ public class ExcelReportBuilder : IReportBuilder
                 worksheet.Cell(row, 5).Style.NumberFormat.Format = "#,##0";
                 worksheet.Cell(row, 6).Value = order.Status;
                 row++;
+                // T12: báo tiến độ theo số dòng đã ghi (0..100) cho ProgressBar ở UI.
+                if (data.Count > 0)
+                    progress?.Report(Math.Min(100, (int)(100.0 * (row - headerRow - 1) / data.Count)));
             }
 
             // ==== 5. Điều chỉnh độ rộng + lưu file ====

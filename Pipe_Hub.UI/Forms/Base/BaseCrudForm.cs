@@ -111,7 +111,8 @@ public abstract class BaseCrudForm : Form
         };
 
         // ==== StatusStrip ====
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom };
+        // T14 mục 1: chỉ giữ StatusStrip của MainForm — ẩn strip riêng của trang quản trị.
+        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
         _lblCount = new ToolStripStatusLabel
         {
             Text = "0 mục",
@@ -124,9 +125,22 @@ public abstract class BaseCrudForm : Form
         Controls.Add(_toolStrip);
         Controls.Add(_statusStrip);
 
+        // Chỉ đổi "ngôn ngữ thị giác": giữ nguyên bố cục ToolStrip/Grid/StatusStrip và mọi handler.
+        FrostyTheme.Apply(this);
+        FrostyTheme.ApplyToolStrip(_toolStrip);
+        FrostyTheme.ApplyGrid(_grid);
+        FrostyTheme.ApplyStatusStrip(_statusStrip);
+
         // Phím tắt
         this.RegisterShortcut(Keys.Control | Keys.F, () => _txtSearch.Focus());
         this.RegisterShortcut(Keys.F5, async () => await OnRefreshClickedAsync());
+    }
+
+    /// <summary>Nền gradient dọc tạo chiều sâu kiểu Steam (children vẫn vẽ đè lên trên).</summary>
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        FrostyTheme.DrawVerticalGradient(e.Graphics, ClientRectangle, FrostyTheme.Panel, FrostyTheme.Page);
+        base.OnPaint(e);
     }
 
     protected void SetCountLabel(int count)

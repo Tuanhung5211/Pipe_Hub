@@ -25,6 +25,7 @@ public class ReportForm : Form
     private Button _btnExportPdf = null!;
     private Button _btnPrintPreview = null!;
     private Button _btnCompare = null!;
+    private ProgressBar _progressBar = null!;
     private StatusStrip _statusStrip = null!;
     private ToolStripStatusLabel _lblStatus = null!;
 
@@ -41,6 +42,7 @@ public class ReportForm : Form
         _pdfBuilder = pdfBuilder;
         _adoRepo = adoRepo;
         InitializeComponents();
+        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
     }
 
     private void InitializeComponents()
@@ -164,13 +166,26 @@ public class ReportForm : Form
         };
         _btnCompare.Click += BtnCompare_Click;
 
+        // T12: ProgressBar cho tác vụ xuất báo cáo chạy nền (Ch.5) — builder báo % qua IProgress<int>.
+        _progressBar = new ProgressBar
+        {
+            Location = new Point(600, 14),
+            Size = new Size(260, 22),
+            Minimum = 0,
+            Maximum = 100,
+            Value = 0,
+            Visible = false
+        };
+
         pnlActions.Controls.Add(_btnExportExcel);
         pnlActions.Controls.Add(_btnExportPdf);
         pnlActions.Controls.Add(_btnPrintPreview);
         pnlActions.Controls.Add(_btnCompare);
+        pnlActions.Controls.Add(_progressBar);
 
         // ===== StatusStrip =====
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom };
+        // T14 mục 1: chỉ giữ StatusStrip của MainForm.
+        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
         _lblStatus = new ToolStripStatusLabel("Sẵn sàng") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
         _statusStrip.Items.Add(_lblStatus);
 
@@ -235,9 +250,26 @@ public class ReportForm : Form
         await this.RunSafeAsync(async () =>
         {
             _lblStatus.Text = "Đang xuất Excel...";
-            await _excelBuilder.BuildAsync(_currentData, sfd.FileName, "Báo cáo doanh thu chi tiết");
-            _lblStatus.Text = "Xuất Excel thành công.";
-            MessageBox.Show("Xuất file Excel thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _progressBar.Visible = true;
+            _progressBar.Value = 0;
+            _btnExportExcel.Enabled = false;
+            try
+            {
+                var progress = new Progress<int>(v =>
+                {
+                    if (!IsDisposed) _progressBar.Value = Math.Clamp(v, 0, 100);
+                });
+                await _excelBuilder.BuildAsync(_currentData, sfd.FileName, "Báo cáo doanh thu chi tiết", progress);
+                _progressBar.Value = 100;
+                _lblStatus.Text = "Xuất Excel thành công.";
+                MessageBox.Show("Xuất file Excel thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            finally
+            {
+                _btnExportExcel.Enabled = true;
+                _progressBar.Visible = false;
+                _progressBar.Value = 0;
+            }
         });
     }
 
@@ -251,9 +283,26 @@ public class ReportForm : Form
         await this.RunSafeAsync(async () =>
         {
             _lblStatus.Text = "Đang xuất PDF...";
-            await _pdfBuilder.BuildAsync(_currentData, sfd.FileName, "Báo cáo doanh thu chi tiết");
-            _lblStatus.Text = "Xuất PDF thành công.";
-            MessageBox.Show("Xuất file PDF thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _progressBar.Visible = true;
+            _progressBar.Value = 0;
+            _btnExportPdf.Enabled = false;
+            try
+            {
+                var progress = new Progress<int>(v =>
+                {
+                    if (!IsDisposed) _progressBar.Value = Math.Clamp(v, 0, 100);
+                });
+                await _pdfBuilder.BuildAsync(_currentData, sfd.FileName, "Báo cáo doanh thu chi tiết", progress);
+                _progressBar.Value = 100;
+                _lblStatus.Text = "Xuất PDF thành công.";
+                MessageBox.Show("Xuất file PDF thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            finally
+            {
+                _btnExportPdf.Enabled = true;
+                _progressBar.Visible = false;
+                _progressBar.Value = 0;
+            }
         });
     }
 

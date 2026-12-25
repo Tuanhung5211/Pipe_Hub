@@ -23,9 +23,26 @@ public static class GameMapping
             PublisherName = game.Publisher?.FullName ?? string.Empty,
             CreatedAt = game.CreatedAt,
             UpdatedAt = game.UpdatedAt,
-            GenreNames = game.Genres?.Select(g => g.Name).ToList() ?? new List<string>(),
+            SteamReviewCount = game.SteamReviewCount,
+            FrostyKey = game.FrostyKey,
+            TrailerUrl = game.TrailerUrl,
+            SystemRequirementsJson = game.SystemRequirementsJson,
+            ScreenshotsJson = game.ScreenshotsJson,
+            CapsuleTagsJson = game.CapsuleTagsJson,
+            IsSpotlight = game.IsSpotlight,
+            IsSpecialOffer = game.IsSpecialOffer,
+            ListGroup = game.ListGroup,
+            ReleaseDate = game.ReleaseDate,
+            Platform = game.Platform,
+            GenreNames = GetGenreNames(game),
             TagNames = game.Tags?.Select(t => t.Name).ToList() ?? new List<string>(),
             LanguageNames = game.Languages?.Select(l => l.Name).ToList() ?? new List<string>()
         };
     }
+
+    /// <summary>FINAL mục B: GenreNames chỉ lấy từ quan hệ N-N Genres (đã backfill chuẩn) —
+    /// không còn fallback sang thẻ CapsuleTagsJson.</summary>
+    private static List<string> GetGenreNames(Game game) =>
+        game.Genres?.Select(g => g.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList()
+        ?? new List<string>();
 }

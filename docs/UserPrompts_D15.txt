@@ -1,0 +1,8 @@
+# USER PROMPTS — PIPE_HUB (D15)
+
+> Bắt đầu: 2026-10-21
+> Tiếp nối UserPrompts_D14.txt.
+
+[Task 1 — D15.1] Tạo ChatMessageDto (IsUser/Message/Timestamp) + IChatService.GetResponseAsync + FaqChatService rule-based (6 nhóm keyword: nạp tiền/nạp ví, mua game/thanh toán, đổi mật khẩu/mật khẩu, doanh thu/báo cáo, chào/hello/hi, cảm ơn/thanks; fallback xin lỗi; trả Task.FromResult); không UI, không DI, không menu, không commit.
+[Task 2 — D15.2] Fix FaqChatService: bỏ "hi" khỏi ContainsAny, chỉ khớp khi message == "hi"/"hi!"; tạo ChatForm (Forms/Shared, Form, inject IChatService, ClientSize 600x700, FlowLayoutPanel AutoScroll TopDown + panel nhập Bottom 60 + StatusStrip, bong bóng User LightBlue căn phải / Bot LightGray căn trái, gửi bằng nút hoặc Enter, disable nút khi chờ Bot); không DI, không menu, không commit.
+[Task 3 — D15.3] Fix resize ChatForm (Tag user/bot + event Resize căn lại Margin) + DI IChatService/FaqChatService + ChatForm (Shared) + wire menu Player "Trợ giúp → Trợ lý ảo" mở MDI ChatForm; build/test; commit D15 (không push, không add .resx/docs/opencode.json).

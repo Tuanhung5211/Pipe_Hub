@@ -10,6 +10,9 @@ public interface IReviewService
     Task<Result<ReviewDto>> CreateAsync(int gameId, int rating, string? content);
     Task<Result<ReviewDto>> UpdateAsync(int reviewId, int rating, string? content);
     Task<Result> SoftDeleteAsync(int reviewId);
+
+    /// <summary>Bình chọn Hữu ích/Vui cười cho 1 review (bấm lại cùng loại để hủy, đổi loại để chuyển vote).</summary>
+    Task<Result<ReviewDto>> VoteAsync(int reviewId, string voteType);
     Task<double> GetAverageRatingAsync(int gameId);
     Task<int> GetReviewCountAsync(int gameId);
 

@@ -1,0 +1,433 @@
+{
+  "generatedAt": "2026-12-18T13:38:04.282Z",
+  "pages": {
+    "home": {
+      "url": "https://store.steampowered.com/?l=vietnamese&cc=vn",
+      "title": "Chào mừng đến với Steam",
+      "at": "2026-12-18T13:38:26.013Z",
+      "components": {
+        "mainColumn": {
+          "selector": ".home_page_content, #page_content, .page_content",
+          "width": 0,
+          "height": 0,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountBlock": {
+          "selector": ".discount_block",
+          "width": 179,
+          "height": 28,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountPct": {
+          "selector": ".discount_pct",
+          "width": 43,
+          "height": 28,
+          "color": "rgb(0, 0, 0)",
+          "backgroundColor": "rgb(161, 205, 68)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "700",
+          "padding": "0px 3px",
+          "borderRadius": "0px"
+        },
+        "finalPrice": {
+          "selector": ".discount_final_price",
+          "width": 65,
+          "height": 12,
+          "color": "rgb(255, 255, 255)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "reviewSummary": {
+          "selector": ".user_reviews_summary_row, .game_review_summary",
+          "width": 66,
+          "height": 15,
+          "color": "rgb(102, 192, 244)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        }
+      }
+    },
+    "explore": {
+      "url": "https://store.steampowered.com/explore/?l=vietnamese&cc=vn",
+      "title": "Đăng nhập",
+      "at": "2026-12-18T13:38:44.323Z",
+      "components": {}
+    },
+    "specials": {
+      "url": "https://store.steampowered.com/specials?l=vietnamese&cc=vn",
+      "title": "Ưu đãi đặc biệt",
+      "at": "2026-12-18T13:39:24.380Z",
+      "components": {}
+    },
+    "topselling": {
+      "url": "https://store.steampowered.com/charts/topselling/VN?l=vietnamese&cc=vn",
+      "title": "Bán chạy nhất",
+      "at": "2026-12-18T13:39:54.415Z",
+      "components": {}
+    },
+    "charts": {
+      "url": "https://store.steampowered.com/charts/?l=vietnamese&cc=vn",
+      "title": "Bảng xếp hạng Steam",
+      "at": "2026-12-18T13:40:06.146Z",
+      "components": {}
+    },
+    "search-rpg": {
+      "url": "https://store.steampowered.com/search/?term=rpg&l=vietnamese&cc=vn",
+      "title": "Tìm kiếm Steam",
+      "at": "2026-12-18T13:46:27.735Z",
+      "components": {
+        "mainColumn": {
+          "selector": ".home_page_content, #page_content, .page_content",
+          "width": 1200,
+          "height": 66,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "searchRow": {
+          "selector": ".search_result_row",
+          "width": 878,
+          "height": 72,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0.2)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "300",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountBlock": {
+          "selector": ".discount_block",
+          "width": 34,
+          "height": 16,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "300",
+          "padding": "0px 8px 0px 0px",
+          "borderRadius": "0px"
+        },
+        "discountPct": {
+          "selector": ".discount_pct",
+          "width": 48,
+          "height": 32,
+          "color": "rgb(190, 238, 17)",
+          "backgroundColor": "rgb(76, 107, 34)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "500",
+          "padding": "0px 6px",
+          "borderRadius": "0px"
+        },
+        "finalPrice": {
+          "selector": ".discount_final_price",
+          "width": 62,
+          "height": 16,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "300",
+          "padding": "0px 0px 0px 6px",
+          "borderRadius": "0px"
+        }
+      },
+      "note": "chup lai dung term=rpg (ban dau term bi dinh ?l=)"
+    },
+    "category": {
+      "url": "https://store.steampowered.com/category/strategy?snr=1_4_seasonalsale__242_1",
+      "title": "Chiến thuật",
+      "at": "2026-12-18T13:40:45.138Z",
+      "components": {}
+    },
+    "app-free-cs2": {
+      "url": "https://store.steampowered.com/app/730/CounterStrike_2/?l=vietnamese&cc=vn",
+      "title": "Counter-Strike 2 trên Steam",
+      "at": "2026-12-18T13:41:07.280Z",
+      "components": {
+        "mainColumn": {
+          "selector": ".home_page_content, #page_content, .page_content",
+          "width": 1200,
+          "height": 83,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "heroMedia": {
+          "selector": ".game_header_image_full",
+          "width": 375,
+          "height": 175,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "buyBox": {
+          "selector": ".game_area_purchase_game_wrapper",
+          "width": 780,
+          "height": 200,
+          "color": "rgb(172, 178, 184)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "reviewSummary": {
+          "selector": ".user_reviews_summary_row, .game_review_summary",
+          "width": 375,
+          "height": 18,
+          "color": "rgb(121, 138, 149)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "13px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        }
+      }
+    },
+    "app-sale-dbd": {
+      "url": "https://store.steampowered.com/app/381210/Dead_by_Daylight/?l=vietnamese&cc=vn",
+      "title": "Tiết kiệm đến 60% khi mua Dead by Daylight trên Steam",
+      "at": "2026-12-18T13:41:30.116Z",
+      "components": {
+        "mainColumn": {
+          "selector": ".home_page_content, #page_content, .page_content",
+          "width": 1200,
+          "height": 83,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "heroMedia": {
+          "selector": ".game_header_image_full",
+          "width": 375,
+          "height": 175,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "buyBox": {
+          "selector": ".game_area_purchase_game_wrapper",
+          "width": 780,
+          "height": 92,
+          "color": "rgb(172, 178, 184)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountBlock": {
+          "selector": ".discount_block",
+          "width": 140,
+          "height": 32,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountPct": {
+          "selector": ".discount_pct",
+          "width": 58,
+          "height": 32,
+          "color": "rgb(190, 238, 17)",
+          "backgroundColor": "rgb(76, 107, 34)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "18px",
+          "fontWeight": "500",
+          "padding": "0px 6px",
+          "borderRadius": "0px"
+        },
+        "finalPrice": {
+          "selector": ".discount_final_price",
+          "width": 78,
+          "height": 29,
+          "color": "rgb(255, 255, 255)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "padding": "13px 6px 0px 8px",
+          "borderRadius": "0px"
+        },
+        "reviewSummary": {
+          "selector": ".user_reviews_summary_row, .game_review_summary",
+          "width": 375,
+          "height": 18,
+          "color": "rgb(121, 138, 149)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "13px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        }
+      }
+    },
+    "app-popular-eldenring": {
+      "url": "https://store.steampowered.com/app/1245620/ELDEN_RING/?l=vietnamese&cc=vn",
+      "title": "Tiết kiệm đến 35% khi mua ELDEN RING trên Steam",
+      "at": "2026-12-18T13:41:51.770Z",
+      "components": {
+        "mainColumn": {
+          "selector": ".home_page_content, #page_content, .page_content",
+          "width": 1200,
+          "height": 83,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "heroMedia": {
+          "selector": ".game_header_image_full",
+          "width": 375,
+          "height": 175,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "buyBox": {
+          "selector": ".game_area_purchase_game_wrapper",
+          "width": 780,
+          "height": 92,
+          "color": "rgb(172, 178, 184)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountBlock": {
+          "selector": ".discount_block",
+          "width": 140,
+          "height": 32,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "12px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        },
+        "discountPct": {
+          "selector": ".discount_pct",
+          "width": 57,
+          "height": 32,
+          "color": "rgb(190, 238, 17)",
+          "backgroundColor": "rgb(76, 107, 34)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "18px",
+          "fontWeight": "500",
+          "padding": "0px 6px",
+          "borderRadius": "0px"
+        },
+        "finalPrice": {
+          "selector": ".discount_final_price",
+          "width": 79,
+          "height": 29,
+          "color": "rgb(255, 255, 255)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "14px",
+          "fontWeight": "400",
+          "padding": "13px 6px 0px 8px",
+          "borderRadius": "0px"
+        },
+        "reviewSummary": {
+          "selector": ".user_reviews_summary_row, .game_review_summary",
+          "width": 375,
+          "height": 18,
+          "color": "rgb(121, 138, 149)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "Arial, Helvetica, sans-serif",
+          "fontSize": "13px",
+          "fontWeight": "400",
+          "padding": "0px",
+          "borderRadius": "0px"
+        }
+      }
+    },
+    "cart-empty": {
+      "url": "https://store.steampowered.com/cart/?l=vietnamese&cc=vn",
+      "title": "Giỏ hàng",
+      "at": "2026-12-18T13:42:05.019Z",
+      "components": {}
+    },
+    "support": {
+      "url": "https://help.steampowered.com/?l=vietnamese&cc=vn",
+      "title": "Hỗ trợ Steam",
+      "at": "2026-12-18T13:42:18.983Z",
+      "components": {
+        "mainColumn": {
+          "selector": ".home_page_content, #page_content, .page_content",
+          "width": 950,
+          "height": 1288,
+          "color": "rgb(198, 212, 223)",
+          "backgroundColor": "rgba(0, 0, 0, 0)",
+          "fontFamily": "\"Motiva Sans\", sans-serif",
+          "fontSize": "13px",
+          "fontWeight": "300",
+          "padding": "0px",
+          "borderRadius": "0px"
+        }
+      }
+    }
+  },
+  "notes": []
+}

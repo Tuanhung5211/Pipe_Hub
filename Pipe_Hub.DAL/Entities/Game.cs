@@ -16,6 +16,21 @@ public class Game : BaseEntity
     public GameStatus Status { get; set; } = GameStatus.Draft;
     public bool IsDeleted { get; set; } = false;
 
+    // Steam / Frosty storefront metadata
+    public string? FrostyKey { get; set; }
+    public int SteamReviewCount { get; set; } = 0;
+    public string? ScreenshotsJson { get; set; }
+    public string? CapsuleTagsJson { get; set; }
+    public string? SystemRequirementsJson { get; set; }
+    public string? TrailerUrl { get; set; }
+    public bool IsFrosty { get; set; } = false;
+    public bool IsSpotlight { get; set; } = false;
+    public bool IsSpecialOffer { get; set; } = false;
+    public string? ListGroup { get; set; }
+    // Đợt B (theo PipeWeb): ngày phát hành dạng chữ như Steam ("9 Jul, 2013") + nền tảng ("PC / Mac").
+    public string? ReleaseDate { get; set; }
+    public string? Platform { get; set; }
+
     public int PublisherId { get; set; }
     public User Publisher { get; set; } = null!;
 

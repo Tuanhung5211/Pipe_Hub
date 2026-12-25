@@ -28,6 +28,18 @@ public class GameConfiguration : IEntityTypeConfiguration<Game>
         builder.Property(g => g.SalePrice)
             .HasPrecision(18, 2);
 
+        builder.Property(g => g.FrostyKey)
+            .HasMaxLength(200);
+
+        builder.Property(g => g.ListGroup)
+            .HasMaxLength(100);
+
+        builder.Property(g => g.ReleaseDate)
+            .HasMaxLength(100);
+
+        builder.Property(g => g.Platform)
+            .HasMaxLength(100);
+
         builder.Property(g => g.Status)
             .HasConversion<int>();
 

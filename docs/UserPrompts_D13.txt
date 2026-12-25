@@ -1,0 +1,11 @@
+# USER PROMPTS — PIPE_HUB (D13)
+
+> Bắt đầu: 2026-10-20
+> Tiếp nối UserPrompts_D12.txt.
+
+[Task 1 — D13.1] Tạo IReportBuilder + ExcelReportBuilder (ClosedXML: title merge A1:F1, ngày xuất A2, header dòng 4, tiền #,##0, AdjustToContents) + PdfReportBuilder (QuestPDF Community, header + table 4 cột, tiền N0 căn phải, Task.Run); không DI/UI/commit.
+[Task 2 — D13.2] Tạo RevenueFilterDto (FromDate/ToDate/MinAmount/MaxAmount) + IReportService.GetRevenueDetailsAsync + ReportService (Order Completed, Include User/Items.Game/Keys, filter ngày + giá, chỉ Admin) + 6 test ReportServiceTests (Test 4 dùng Min 150k + Max 200k + FromDate −7d → đúng đơn B); không DI/UI/commit.
+[Task 3 — D13.3] Tạo ReportForm (Forms/Shared, kế thừa Form): filter Từ/Đến ngày + Giá từ/đến, grid 5 cột, nút Xuất Excel/Xuất PDF/In Print Preview, StatusStrip; inject IReportService + ExcelReportBuilder + PdfReportBuilder; không DI, không commit.
+[Task 4 — D13.3-bis] Fix PrintPreview: thêm rowIndex ngoài lambda để phân trang, header vẽ mọi trang, using font để dispose, HasMorePages đúng; chỉ sửa PrintPreview, không commit.
+[Task 5 — D13.4] Tạo DAL/AdoNet IRevenueAdoRepository + RevenueAdoRepository (SqlConnection/SqlCommand/SqlDataReader, TOP tháng, GROUP BY Year/Month, Status=1); DI đăng ký với connectionString; ReportForm inject IRevenueAdoRepository + nút "Đối chiếu EF vs ADO" so sánh chi tiết; không commit.
+[Task 6 — D13.5] DI ExcelReportBuilder + PdfReportBuilder + ReportForm; wire menu Admin "Báo cáo doanh thu" → ReportForm; build/test; commit D13 (không push).

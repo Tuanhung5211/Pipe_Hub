@@ -26,6 +26,7 @@ public class SystemConfigEditForm : Form
         _existingConfig = existingConfig;
 
         InitializeComponents();
+        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
     }
 
     private void InitializeComponents()

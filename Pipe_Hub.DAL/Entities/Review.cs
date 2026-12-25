@@ -8,6 +8,15 @@ public class Review : BaseEntity
     public string? Content { get; set; }
     public bool IsDeleted { get; set; } = false;
 
+    // Steam review metadata
+    public bool? IsRecommended { get; set; }
+    public string? Username { get; set; }
+    public string? Avatar { get; set; }
+    public string? HoursOnRecord { get; set; }
+    public int HelpfulCount { get; set; } = 0;
+    public int FunnyCount { get; set; } = 0;
+    public string? PostDate { get; set; }
+
     public int UserId { get; set; }
     public User User { get; set; } = null!;
 

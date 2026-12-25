@@ -3,5 +3,6 @@ public enum KeyStatus
 {
     Available = 0,
     Sold = 1,
-    Activated = 2
+    Activated = 2,
+    Revoked = 3
 }

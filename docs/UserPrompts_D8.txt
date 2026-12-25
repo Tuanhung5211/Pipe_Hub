@@ -1,0 +1,15 @@
+# USER PROMPTS — PIPE_HUB (D8)
+
+> Bắt đầu: 2026-10-18
+
+[Task 1 — D8.1] Tạo IUserManagementService + UserManagementService (CRUD User cho Admin).
+[Task 2 — D8.2] Thêm CreateUserAsync vào service + tạo UserManagementForm (BaseCrudForm) + UserEditForm (dialog Add/Edit).
+[Task 3 — D8.3] ICategoryService + CategoryService (Genre/Tag/Language) + CategoryDtos + CategoryForm (3 tab) + DI + wire menu Admin.
+[Task 4 — D8.4] ApprovalForm + TopUpApprovalForm (duyệt game/nạp tiền) + CategoryServiceTests (5 case) + DI + wire 2 menu Admin.
+[Task 5 — D8.5] Commit D8 (Admin features).
+[Task 6 — D8.6] Tự review lỗi logic D8 theo 5 câu checklist (không sửa code, không đọc lại file).
+[Task 7 — D8.7] Fix 3 lỗi UserManagementService: chặn Admin tự đổi Role/khoá qua UpdateUser, tạo Wallet khi đổi sang Player, trim email đồng bộ.
+[Task 8 — D8.8] Fix so sánh Role.Name "Player" sang OrdinalIgnoreCase + commit D8.8.
+[Task 9 — D8.9] Review toàn bộ source D1→D8 theo 3 bước DAL/BLL/UI (subagent timeout → tự review), chỉ báo cáo, không sửa code.
+[Task 10 — D8.10] Fix 7 lỗi Critical từ D8.9: CategoryForm thêm Name cho 5 cột; GameService chặn Player ở Update/SoftDelete/SubmitForApproval; KeyService chặn Player ở GetKeysByGame + check chủ key ở GenerateQrCode; OrderService gán key atomic bằng ExecuteUpdateAsync. Không commit.
+[Task 11 — D8.11] Verify build + test, commit D8.10 (4 file code) với message "D8.11: Fix 7 critical bugs (security, concurrency, UI crash)". Không push.

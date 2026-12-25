@@ -39,10 +39,14 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IWishlistService, WishlistService>();
         services.AddTransient<ILibraryService, LibraryService>();
         services.AddTransient<IUserService, UserService>();
+        services.AddTransient<ICartService, CartService>();
+        services.AddTransient<ISearchService, SearchService>();
 
         // ===== Services nhóm Admin (Transient) =====
         services.AddTransient<IUserManagementService, UserManagementService>();
         services.AddTransient<ICategoryService, CategoryService>();
+        services.AddTransient<ISupportService, SupportService>();
+        services.AddTransient<INotificationService, NotificationService>();
 
         // ===== Services nhóm Publisher (Transient) =====
         services.AddTransient<IBuildService, BuildService>();
@@ -52,7 +56,14 @@ public static class ServiceCollectionExtensions
 
         // ===== Services nhóm Reporting (Transient) =====
         services.AddTransient<IReportService, ReportService>();
-        services.AddTransient<IChatService, FaqChatService>();
+
+        // ===== Frosty AI (Gemini typed HttpClient + Local fallback) =====
+        // FrostyAiService implements cả IAiService lẫn IChatService để ChatForm cũ không bị vỡ.
+        services.AddHttpClient<FrostyAiService>(client =>
+            client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddTransient<IAiService>(sp => sp.GetRequiredService<FrostyAiService>());
+        services.AddTransient<IChatService>(sp => sp.GetRequiredService<FrostyAiService>());
+
         services.AddTransient<Pipe_Hub.BLL.Reports.ExcelReportBuilder>();
         services.AddTransient<Pipe_Hub.BLL.Reports.PdfReportBuilder>();
 

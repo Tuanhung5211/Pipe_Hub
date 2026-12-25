@@ -1,0 +1,8 @@
+# USER PROMPTS — PIPE_HUB (D11)
+
+> Bắt đầu: 2026-10-20
+> Tiếp nối UserPrompts_D10.txt.
+
+[Task 1 — D11.1] Cập nhật IGameService + GameService.UpdatePricingAsync (validate sale) + tạo PricingForm (danh sách, kế thừa BaseCrudForm) + PricingEditForm (dialog giá/sale); không DI, không wire menu, không commit.
+[Task 2 — D11.2] Cập nhật IGameService.UpdateStorePageAsync + tạo StorePageEditForm (drag-drop ảnh bìa, Browse/Clear/Dispose) + StorePageForm (grid computed HasCover/HasDescription); không DI, không wire menu, không commit.
+[Task 3 — D11.3] Đăng ký DI PricingForm + StorePageForm, wire menu Publisher (Cấu hình giá, Trang game), build/test, commit D11 (không push).

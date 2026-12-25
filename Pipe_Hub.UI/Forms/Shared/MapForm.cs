@@ -25,6 +25,7 @@ public class MapForm : Form
     {
         _userService = userService;
         InitializeComponents();
+        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
         Load += async (s, e) => await LoadDataAsync();
     }
 
@@ -57,7 +58,8 @@ public class MapForm : Form
         _toolTip = new ToolTip { InitialDelay = 100, ReshowDelay = 50 };
 
         // ===== StatusStrip =====
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom };
+        // T14 mục 1: chỉ giữ StatusStrip của MainForm.
+        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
         _lblStatus = new ToolStripStatusLabel("Sẵn sàng") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
         _statusStrip.Items.Add(_lblStatus);
 

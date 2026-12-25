@@ -4,6 +4,7 @@ using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.BLL.Security;
 using Pipe_Hub.DAL.Data;
+using Pipe_Hub.DAL.Entities;
 using Pipe_Hub.DAL.Enums;
 
 namespace Pipe_Hub.BLL.Services;
@@ -68,7 +69,7 @@ public class LibraryService : ILibraryService
             .Where(g => gameIds.Contains(g.Id))
             .ToListAsync();
 
-        // Bước 3: Playtime sum per game
+        // Bước 3: Playtime sum + lần chơi cuối per game (T6)
         var playtimeByGame = await context.PlaySessions
             .AsNoTracking()
             .Where(ps => ps.UserId == userId && gameIds.Contains(ps.GameId))
@@ -76,9 +77,10 @@ public class LibraryService : ILibraryService
             .Select(g => new
             {
                 GameId = g.Key,
-                TotalMinutes = g.Sum(ps => ps.DurationMinutes)
+                TotalMinutes = g.Sum(ps => ps.DurationMinutes),
+                LastPlayedAt = g.Max(ps => (DateTime?)ps.StartedAt)
             })
-            .ToDictionaryAsync(x => x.GameId, x => x.TotalMinutes);
+            .ToDictionaryAsync(x => x.GameId, x => (x.TotalMinutes, x.LastPlayedAt));
 
         // Bước 4: Merge
         var result = new List<LibraryItemDto>();
@@ -95,7 +97,8 @@ public class LibraryService : ILibraryService
                 CoverImagePath = game.CoverImagePath,
                 PurchasePrice = g.PurchasePrice,
                 PurchasedAt = g.PurchasedAt,
-                TotalPlayMinutes = playtimeByGame.TryGetValue(g.GameId, out var min) ? min : 0
+                TotalPlayMinutes = playtimeByGame.TryGetValue(g.GameId, out var pt) ? pt.TotalMinutes : 0,
+                LastPlayedAt = playtimeByGame.TryGetValue(g.GameId, out var pt2) ? pt2.LastPlayedAt : null
             });
         }
 
@@ -115,5 +118,28 @@ public class LibraryService : ILibraryService
         return await context.PlaySessions
             .Where(ps => ps.UserId == userId && ps.GameId == gameId)
             .SumAsync(ps => (int?)ps.DurationMinutes) ?? 0;
+    }
+
+    public async Task RecordPlaySessionAsync(int gameId, DateTime startedAt, DateTime endedAt)
+    {
+        if (!_currentUser.UserId.HasValue)
+        {
+            throw new AppException("Bạn chưa đăng nhập.");
+        }
+
+        var startUtc = startedAt.Kind == DateTimeKind.Utc ? startedAt : startedAt.ToUniversalTime();
+        var endUtc = endedAt.Kind == DateTimeKind.Utc ? endedAt : endedAt.ToUniversalTime();
+        if (endUtc < startUtc) endUtc = startUtc;
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        context.PlaySessions.Add(new PlaySession
+        {
+            UserId = _currentUser.UserId.Value,
+            GameId = gameId,
+            StartedAt = startUtc,
+            EndedAt = endUtc,
+            DurationMinutes = Math.Max(0, (int)(endUtc - startUtc).TotalMinutes)
+        });
+        await context.SaveChangesAsync();
     }
 }

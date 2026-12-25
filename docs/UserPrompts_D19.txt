@@ -1,0 +1,21 @@
+# USER PROMPTS — PIPE_HUB (D19)
+
+> Bắt đầu: 2026-10-22
+> Tiếp nối UserPrompts_D18.txt.
+
+[Task 1 — D19.1] Cài MailKit + MimeKit vào BLL; tạo IEmailService + EmailService (SMTP localhost:1025, timeout 3000ms, try-catch fallback ghi log và vẫn trả về true); không DI, không UI, không sửa OrderService, không commit.
+[Task 2 — D19.2] Inject IEmailService vào OrderService, lấy email user trước khi commit và gửi mail xác nhận (Mã đơn, Tên game, Tổng tiền) fire-and-forget sau commit; tạo NotificationForm (Admin, kế thừa BaseCrudForm, ẩn Add/Edit/Delete, đọc LogEntry action "SendEmail", search client-side theo Details/Username); không DI, không wire menu, không commit.
+[Task 3 — D19.3] DI IEmailService→EmailService (BLL) và NotificationForm (UI); chèn menu Admin "Lịch sử Email" → NotificationForm ngay dưới "Xem log hệ thống"; build + test; commit D19 "D19: Notification history UI & Email integration in OrderService" (không push, không add .resx/docs/opencode.json).
+[Task 4 — D19.5] Fix 5 lỗi Critical/High theo review: IDOR KeyService.GenerateQrCodeAsync, IDOR OrderService.GetByIdAsync, LibraryService bỏ lọc IsDeleted, CsvKeyExporter mặc định chỉ export key Available, GameService đưa game Approved về Pending khi Update/Pricing/StorePage; build + test; không commit.
+[Task 5 — D19.6] Commit D19.5 "D19.5: Fix critical security (IDOR) and logic bugs (Library, CSV Export, Game Approval)" (không push, không add .resx/docs/opencode.json).
+[Task 6 — D19.7] Cải thiện UX 3 form Auth: IME.Disable + chặn dấu cách + Trim khi lưu cho Username/Password; thêm checkbox "Hiện mật khẩu"; auto-focus ô đầu khi Load; build + test; không commit.
+[Task 7 — D19.8] Tạo TextBoxHelper (SanitizeUsername/SanitizePassword bằng Regex) và gắn TextChanged cho 6 ô nhập ở Login/Register/ChangePassword để chặn triệt để tiếng Việt có dấu (Unikey hook); build + test; không commit.
+[Task 8 — D19.9] Fix caret trong TextBoxHelper: tính `deletedCount` trước khi gán `txt.Text = cleanText` rồi đặt `SelectionStart = Max(0, pos - deletedCount)`; build + test; không commit.
+[Task 9 — D19.10] Viết lại TextBoxHelper: chặn ký tự >127 ngay ở KeyPress (`BlockInvalidUsernameKey`/`BlockInvalidPasswordKey`), giữ Sanitize cho Paste; bỏ BlockSpaceKeyPress ở 3 form, thay bằng handler mới; build + test; không commit.
+[Task 10 — D19.11] Chặn dấu cách ngay ở `BlockInvalidPasswordKey` (`e.KeyChar > 127 || e.KeyChar == ' '`) để ô mật khẩu không còn nháy ký tự; build + test; không commit.
+[Task 11 — D19.12] Viết lại TextBoxHelper: thêm cờ `_isSanitizing` chống đệ quy; `SanitizeUsername`/`SanitizePassword` đổi thành handler `(object?, EventArgs)` dùng cho `TextChanged`; 3 form đổi sang `+= TextBoxHelper.SanitizeUsername/SanitizePassword`; build + test; không commit.
+[Task 12 — D19.13] Thêm `DisableIme()` vào TextBoxHelper dùng P/Invoke `ImmAssociateContext(imm32.dll)` gán context = `IntPtr.Zero` trong `HandleCreated`; gọi cho 2 ô LoginForm, 3 ô RegisterForm, 3 ô ChangePasswordForm; build + test; không commit.
+[Task 13 — D19.14] Tạo `Controls/SafeTextBox.cs` (kế thừa TextBox, override `WndProc` chặn `WM_CHAR` có mã >127 và dấu cách khi `AllowSpace = false`); đổi 8 ô nhập Auth sang `SafeTextBox` (2+3+3), giữ KeyPress/TextChanged; build + test; không commit.
+[Task 14 — D19.15] SafeTextBox: thêm `Stack<(int,char)> _deletedHistory` ghi lại ký tự ASCII bị Backspace xóa (WM_KEYDOWN) và rollback (chèn lại) khi ngay sau đó nhận `WM_CHAR` >127; giới hạn 5 mục; không sửa 3 form; build + test; không commit.
+[Task 15 — D19.16] Dọn dẹp code Auth (dùng EVKey Exclude thay vì chống bằng code): SafeTextBox bỏ rollback/Stack, chỉ chặn WM_CHAR >127 và dấu cách khi `!AllowSpace`; TextBoxHelper chỉ còn `SanitizeUsername`/`SanitizePassword` (bỏ ImmAssociateContext/DisableIme/BlockInvalid*Key/_isSanitizing); 3 form xóa `.DisableIme()` và `.KeyPress += ...`, giữ `.TextChanged += TextBoxHelper.Sanitize...`; build + test; không commit.
+[Task 16 — D19.17] Fix caret lần nữa trong `SanitizeUsername`/`SanitizePassword`: tính `deletedCount` + `pos` trước khi gán `txt.Text = cleanText`; xóa toàn bộ `ImeMode = ImeMode.Disable` trong 8 ô nhập Auth; build + test; không commit.

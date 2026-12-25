@@ -20,7 +20,7 @@ public class PdfReportBuilder : IReportBuilder
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
-    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu")
+    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null)
     {
         return Task.Run(() =>
         {
@@ -71,8 +71,12 @@ public class PdfReportBuilder : IReportBuilder
                             header.Cell().Element(HeaderCell).AlignRight().Text("Tổng tiền");
                         });
 
+                        var doneRows = 0;
                         foreach (var order in data)
                         {
+                            doneRows++;
+                            if (data.Count > 0)
+                                progress?.Report(Math.Min(90, (int)(90.0 * doneRows / data.Count)));
                             table.Cell().Element(BodyCell).Text(order.OrderCode);
                             table.Cell().Element(BodyCell).Text(order.CreatedAt.ToString("dd/MM/yyyy HH:mm"));
                             table.Cell().Element(BodyCell).Text(order.Username);
@@ -82,6 +86,7 @@ public class PdfReportBuilder : IReportBuilder
                     });
                 });
             }).GeneratePdf(outputPath);
+            progress?.Report(100);
         });
     }
 

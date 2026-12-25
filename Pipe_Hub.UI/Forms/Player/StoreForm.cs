@@ -24,12 +24,37 @@ public class StoreForm : BaseCrudForm
         _btnEdit.Text = "Chi tiết / Mua";
         _btnDelete.Visible = false;
 
+        // Giá 0đ hiển thị "Miễn phí" thay vì số 0 trên lưới.
+        _grid.CellFormatting += (s, e) =>
+        {
+            if (e.ColumnIndex < 0) return;
+            var colName = _grid.Columns[e.ColumnIndex].Name;
+            if ((colName == "colPrice" || colName == "colSale") && e.Value is not null)
+            {
+                e.Value = FrostyTheme.FormatPrice(Convert.ToDecimal(e.Value));
+                e.FormattingApplied = true;
+            }
+        };
+
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 
     protected override void OnAddClicked()
     {
         // Player không có quyền thêm game
+    }
+
+    private bool TryOpenDetailPage(int gameId)
+    {
+        for (Control? c = this; c is not null; c = c.Parent)
+        {
+            if (c is Pipe_Hub.UI.Forms.Main.MainForm main)
+            {
+                main.OpenGameDetailPage(gameId);
+                return true;
+            }
+        }
+        return false;
     }
 
     protected override void OnEditClicked()
@@ -42,11 +67,14 @@ public class StoreForm : BaseCrudForm
             return;
         }
 
-        // TODO D5.5: mở GameDetailForm với selected.Id
-        // GameDetailForm có tham số gameId nên không đăng ký DI thường → dùng ActivatorUtilities
-        using var detailForm = ActivatorUtilities.CreateInstance<GameDetailForm>(
-            _serviceProvider, selected.Id);
-        detailForm.ShowDialog(this);
+        // Mở trang chi tiết dạng trang lớn (thay thế trang hiện tại); không tìm thấy MainForm
+        // (chạy form độc lập) thì mở hộp thoại như trước.
+        if (!TryOpenDetailPage(selected.Id))
+        {
+            using var detailForm = ActivatorUtilities.CreateInstance<GameDetailForm>(
+                _serviceProvider, selected.Id);
+            detailForm.ShowDialog(this);
+        }
 
         // Reload sau khi đóng detail (balance có thể đã thay đổi)
         _ = OnRefreshClickedAsync();
@@ -116,6 +144,7 @@ public class StoreForm : BaseCrudForm
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
+            Name = "colPrice",
             HeaderText = "Giá",
             DataPropertyName = "Price",
             FillWeight = 12,
@@ -128,6 +157,7 @@ public class StoreForm : BaseCrudForm
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
+            Name = "colSale",
             HeaderText = "Giá sale",
             DataPropertyName = "SalePrice",
             FillWeight = 12,
@@ -138,11 +168,18 @@ public class StoreForm : BaseCrudForm
             }
         });
 
+        // (Bỏ cột Trạng thái cho người chơi — thông tin kiểm duyệt nội bộ, trang Cửa hàng không cần.)
+
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Trạng thái",
-            DataPropertyName = "Status",
-            FillWeight = 12
+            HeaderText = "Lượt đánh giá",
+            DataPropertyName = "SteamReviewCount",
+            FillWeight = 12,
+            DefaultCellStyle = new DataGridViewCellStyle
+            {
+                Format = "N0",
+                Alignment = DataGridViewContentAlignment.MiddleRight
+            }
         });
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn

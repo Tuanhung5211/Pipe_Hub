@@ -1,17 +1,31 @@
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Forms.Base;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Player;
 
+/// <summary>
+/// Ví (T7 Bước 2, làm theo mô tả — chưa đối chiếu ảnh `ref/client/`):
+/// đầu trang là số dư lớn; dưới là các mệnh giá nạp dạng thẻ chọn được
+/// (50.000 / 100.000 / 200.000 / 500.000) kèm ô nhập số khác và nút xanh
+/// "Nạp tiền" (giữ đúng luồng tạo TopUpRequest Pending như cũ).
+/// Lịch sử giao dịch giữ DataGridView theo theme (ràng buộc đồ án), thanh cuộn tối.
+/// </summary>
 public class WalletForm : BaseCrudForm
 {
     private readonly IWalletService _walletService;
+    private readonly decimal[] _denominations = { 50_000m, 100_000m, 200_000m, 500_000m };
+    private readonly List<FrostyButton> _denomButtons = new();
 
-    private Label _lblBalanceTitle = null!;
     private Label _lblBalance = null!;
     private Panel _topPanel = null!;
+    private TextBox _txtCustomAmount = null!;
+    private FrostyButton _btnTopUp = null!;
+    private Label _lblSelectedAmount = null!;
+    private decimal _selectedAmount = 100_000m;
+
     private List<TopUpRequestDto> _allRequests = new();
 
     public WalletForm(IWalletService walletService)
@@ -21,8 +35,7 @@ public class WalletForm : BaseCrudForm
         Text = "Ví của tôi";
         _btnEdit.Visible = false;
         _btnDelete.Visible = false;
-        _btnAdd.Text = "Nạp ví";
-        _btnAdd.Visible = false;  // Thay bằng nút ở panel trên
+        _btnAdd.Visible = false;
 
         BuildTopPanel();
 
@@ -34,51 +47,166 @@ public class WalletForm : BaseCrudForm
         _topPanel = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 100,
-            Padding = new Padding(20),
-            BackColor = Color.FromArgb(245, 245, 245)
+            Height = 210,
+            Padding = new Padding(20, 14, 20, 10),
+            BackColor = FrostyTheme.Page
         };
-
-        _lblBalanceTitle = new Label
+        var lblBalanceTitle = new Label
         {
-            Text = "Số dư hiện tại:",
-            Font = new Font("Segoe UI", 11F),
-            ForeColor = Color.Gray,
-            Location = new Point(20, 20),
-            AutoSize = true
+            Dock = DockStyle.Top,
+            Height = 20,
+            Text = "Số dư hiện tại",
+            Font = FrostyTheme.UiFont,
+            ForeColor = FrostyTheme.TextMuted,
+            BackColor = FrostyTheme.Page,
+            TextAlign = ContentAlignment.MiddleLeft
         };
 
         _lblBalance = new Label
         {
-            Text = "0 đ",
-            Font = new Font("Segoe UI", 22F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215),
-            Location = new Point(20, 45),
-            AutoSize = true
+            Dock = DockStyle.Top,
+            // T10 Bước 3: chiều cao theo chiều cao font đo thực (không cắt dấu trên/dưới).
+            Height = TextRenderer.MeasureText("0đ", new Font("Segoe UI", 26F, FontStyle.Bold), new Size(400, 0)).Height + 8,
+            Text = "0đ",
+            Font = new Font("Segoe UI", 26F, FontStyle.Bold),
+            ForeColor = FrostyTheme.Lime,
+            BackColor = FrostyTheme.Page,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 0, 0, 10)
         };
 
-        var btnTopUp = new Button
+        // T10 Bước 3: căn cột giữa theo ContentColumnWidth (trừ thanh cuộn/trừ viền panel).
+        _topPanel.Resize += (_, _) =>
         {
-            Text = "Nạp ví",
-            Size = new Size(120, 40),
-            Location = new Point(_topPanel.Width - 150, 30),
-            Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 10F, FontStyle.Bold)
+            var w = FrostyTheme.ContentColumnWidth(Math.Max(280, _topPanel.ClientSize.Width - 40));
+            lblBalanceTitle.Width = w - 40;
+            _lblBalance.Width = w - 40;
         };
-        btnTopUp.Click += BtnTopUp_Click;
 
-        _topPanel.Controls.AddRange(new Control[] { _lblBalanceTitle, _lblBalance, btnTopUp });
+        var lblTopUpTitle = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 22,
+            Text = "Nạp tiền vào ví",
+            Font = FrostyTheme.HeaderFont,
+            ForeColor = FrostyTheme.Text,
+            BackColor = FrostyTheme.Page,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(0, 4, 0, 8)
+        };
+
+        var denomRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 44,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = FrostyTheme.Page,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        foreach (var amount in _denominations)
+        {
+            var btn = new FrostyButton
+            {
+                Text = $"{amount:N0}đ",
+                Size = new Size(132, 40),
+                Margin = new Padding(0, 0, 10, 0)
+            };
+            var captured = amount;
+            btn.Click += (s, e) => SelectDenomination(captured);
+            _denomButtons.Add(btn);
+            denomRow.Controls.Add(btn);
+        }
+
+        _txtCustomAmount = new TextBox
+        {
+            Dock = DockStyle.Left,
+            Width = 150,
+            Height = 32,
+            PlaceholderText = "Số khác…",
+            BackColor = FrostyTheme.PanelSoft,
+            ForeColor = FrostyTheme.Text,
+            Font = FrostyTheme.UiFont,
+            Margin = new Padding(0, 4, 10, 0)
+        };
+        _txtCustomAmount.TextChanged += (s, e) => OnCustomAmountChanged();
+
+        _btnTopUp = new FrostyButton(primary: true, buy: true)
+        {
+            Text = "Nạp tiền",
+            Dock = DockStyle.Left,
+            Width = 150,
+            Height = 40
+        };
+        _btnTopUp.Click += async (s, e) => await TopUpWithSelectedAmountAsync();
+
+        _lblSelectedAmount = new Label
+        {
+            Dock = DockStyle.Left,
+            Width = 260,
+            Height = 40,
+            Margin = new Padding(12, 0, 0, 0),
+            Text = "Sẽ nạp: 100.000đ",
+            Font = FrostyTheme.HeaderFont,
+            ForeColor = FrostyTheme.TextMuted,
+            BackColor = FrostyTheme.Page,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        var actionRow = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = FrostyTheme.Page };
+        actionRow.Controls.Add(_lblSelectedAmount);
+        actionRow.Controls.Add(_btnTopUp);
+        actionRow.Controls.Add(_txtCustomAmount);
+
+        // Dock.Top xếp ngược thứ tự thêm: thêm từ dưới lên trên.
+        _topPanel.Controls.Add(actionRow);
+        _topPanel.Controls.Add(denomRow);
+        _topPanel.Controls.Add(lblTopUpTitle);
+        _topPanel.Controls.Add(_lblBalance);
+        _topPanel.Controls.Add(lblBalanceTitle);
 
         Controls.Add(_topPanel);
-        _topPanel.BringToFront();
+
+        // Thứ tự docking: ToolStrip (Top) phải xử lý trước panel số dư (Top) và lưới (Fill sau cùng).
+        Controls.SetChildIndex(_toolStrip, Controls.Count - 1);
+        DarkScrollPanel.ApplyDarkScrollTheme(_grid);
+
+        SelectDenomination(_selectedAmount);
+    }
+
+    private void SelectDenomination(decimal amount)
+    {
+        _selectedAmount = amount;
+        foreach (var btn in _denomButtons)
+        {
+            var isSelected = decimal.TryParse(btn.Text.Replace("đ", "").Replace(".", ""), out var v) && v == amount;
+            btn.BackColor = isSelected ? FrostyTheme.Accent : FrostyTheme.Panel;
+            btn.ForeColor = isSelected ? Color.White : FrostyTheme.Text;
+        }
+        _txtCustomAmount.Text = string.Empty;
+        UpdateSelectedLabel();
+    }
+
+    private void OnCustomAmountChanged()
+    {
+        var text = _txtCustomAmount.Text.Trim().Replace(".", "").Replace("đ", "");
+        if (decimal.TryParse(text, out var amount) && amount > 0)
+        {
+            _selectedAmount = amount;
+            foreach (var btn in _denomButtons)
+                btn.BackColor = FrostyTheme.Panel;
+            UpdateSelectedLabel();
+        }
+    }
+
+    private void UpdateSelectedLabel()
+    {
+        _lblSelectedAmount.Text = $"Sẽ nạp: {_selectedAmount:N0}đ";
     }
 
     protected override void OnAddClicked()
     {
-        // Không dùng — đã có nút Nạp ví riêng
+        // Không dùng — đã có nút Nạp tiền riêng ở panel trên.
     }
 
     protected override void OnEditClicked()
@@ -95,11 +223,9 @@ public class WalletForm : BaseCrudForm
     {
         await this.RunSafeAsync(async () =>
         {
-            // Load balance
             var wallet = await _walletService.GetMyWalletAsync();
-            _lblBalance.Text = $"{wallet.Balance:N0} đ";
+            _lblBalance.Text = $"{wallet.Balance:N0}đ";
 
-            // Load lịch sử yêu cầu nạp
             var requests = await _walletService.GetMyTopUpRequestsAsync();
             _allRequests = requests.ToList();
             BindRequestsToGrid(_allRequests);
@@ -126,9 +252,21 @@ public class WalletForm : BaseCrudForm
         SetCountLabel(filtered.Count);
     }
 
-    private async void BtnTopUp_Click(object? sender, EventArgs e)
+    private async Task TopUpWithSelectedAmountAsync()
     {
-        // Dialog nhập số tiền đơn giản
+        var text = _txtCustomAmount.Text.Trim().Replace(".", "").Replace("đ", "");
+        var amount = decimal.TryParse(text, out var custom) && custom > 0 ? custom : _selectedAmount;
+        if (amount < 10_000m || amount > 50_000_000m)
+        {
+            MessageBox.Show("Số tiền nạp phải từ 10.000đ đến 50.000.000đ.", "Ví",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        await RunTopUpDialogAsync(amount);
+    }
+
+    private async Task RunTopUpDialogAsync(decimal presetAmount)
+    {
         using var dialog = new Form
         {
             Text = "Nạp ví",
@@ -154,7 +292,7 @@ public class WalletForm : BaseCrudForm
         {
             Location = new Point(20, 50),
             Size = new Size(300, 25),
-            Text = "100000"
+            Text = presetAmount.ToString("0")
         };
         txtAmount.Validating += (s, e) =>
         {
@@ -163,11 +301,15 @@ public class WalletForm : BaseCrudForm
                 && amt <= 50_000_000;
             e.Cancel = !isValid;
 
-            var msg = !decimal.TryParse(txtAmount.Text, out _)
-                ? "Số tiền không hợp lệ."
-                : amt < 10_000
-                    ? "Số tiền nạp tối thiểu là 10,000."
-                    : "Số tiền nạp tối đa là 50,000,000.";
+            string msg;
+            if (!decimal.TryParse(txtAmount.Text, out amt))
+                msg = "Số tiền không hợp lệ.";
+            else if (amt < 10_000)
+                msg = "Số tiền nạp tối thiểu là 10,000.";
+            else if (amt > 50_000_000)
+                msg = "Số tiền nạp tối đa là 50,000,000.";
+            else
+                msg = string.Empty;
 
             errorProvider.SetError(txtAmount, isValid ? "" : msg);
         };
@@ -230,6 +372,8 @@ public class WalletForm : BaseCrudForm
         dialog.AcceptButton = btnOk;
         dialog.CancelButton = btnCancel;
         dialog.FormClosed += (s, e) => errorProvider.Dispose();
+
+        FrostyTheme.ApplyAll(dialog);
 
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 

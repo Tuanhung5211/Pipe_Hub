@@ -16,6 +16,17 @@ public record GameDto
     public string PublisherName { get; init; } = string.Empty;
     public DateTime CreatedAt { get; init; }
     public DateTime? UpdatedAt { get; init; }
+    public int SteamReviewCount { get; init; }
+    public string? FrostyKey { get; init; }
+    public string? TrailerUrl { get; init; }
+    public string? SystemRequirementsJson { get; init; }
+    public string? ScreenshotsJson { get; init; }
+    public string? CapsuleTagsJson { get; init; }
+    public bool IsSpotlight { get; init; }
+    public bool IsSpecialOffer { get; init; }
+    public string? ListGroup { get; init; }
+    public string? ReleaseDate { get; init; }
+    public string? Platform { get; init; }
     public IReadOnlyList<string> GenreNames { get; init; } = new List<string>();
     public IReadOnlyList<string> TagNames { get; init; } = new List<string>();
     public IReadOnlyList<string> LanguageNames { get; init; } = new List<string>();

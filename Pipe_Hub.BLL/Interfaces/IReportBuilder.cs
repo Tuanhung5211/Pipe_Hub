@@ -8,6 +8,6 @@ namespace Pipe_Hub.BLL.Interfaces;
 /// </summary>
 public interface IReportBuilder
 {
-    /// <summary>Xuất <paramref name="data"/> ra file tại <paramref name="outputPath"/>.</summary>
-    Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu");
+    /// <summary>Xuất <paramref name="data"/> ra file tại <paramref name="outputPath"/>; <paramref name="progress"/> nhận phần trăm 0..100 (T12).</summary>
+    Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null);
 }

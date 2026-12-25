@@ -1,0 +1,12 @@
+# USER PROMPTS — PIPE_HUB (D10)
+
+> Bắt đầu: 2026-10-19
+> Tiếp nối UserPrompts_D9.txt.
+
+[Task 1 — D10.1] Tạo ICsvKeyImporter + CsvKeyImporter (import key từ CSV, báo tiến độ qua IProgress<int>) — 2 file mới trong BLL (chưa DI, chưa UI; File 3 = unit test gửi sau).
+[Task 2 — D10.1-fix] Fix 2 issue của CsvKeyImporter: dedupe trùng key theo unique GLOBAL (đúng design CD-Key) + progress cho file nhỏ (reportEvery = max(1, lines/20)) — thay thế toàn bộ File 2, giữ nguyên File 1.
+[Task 3 — D10.1-File3] Tạo Pipe_Hub.Tests/Services/CsvKeyImporterTests.cs — 5 unit test xUnit (SQLite in-memory + NSubstitute), gộp auto-log D10.1 thành [R131].
+[Task 4 — D10.2] Tạo ICsvKeyExporter + CsvKeyExporter (export key ra CSV 5 cột, BOM UTF-8 cho Excel, filter theo status) + 3 unit test CsvKeyExporterTests.
+[Task 5 — D10.3] Tạo KeyGeneratorForm (sinh key nền + ProgressBar + hủy + import/export CSV + xem QR) + DI (ICsvKeyImporter/ICsvKeyExporter + form) + wire menu Publisher "Sinh key".
+[Task 6 — D10.4] Fix Issue 1: khôi phục label đếm sau khi hủy Import (thêm SetCountLabel(_allKeys.Count) vào catch OperationCanceledException) — Issue 2 defer D22.
+[Task 7 — D10.5] Commit D10 (Option A: stage đúng 10 file D10, loại ChangePasswordForm.resx do VS Designer tự sinh) — không push.

@@ -48,7 +48,7 @@ public class RegisterForm : Form
         var lblTitle = new Label
         {
             Text = "ĐĂNG KÝ",
-            Font = new Font("Segoe UI", 16F, FontStyle.Bold),
+            Font = new Font("Segoe UI", 18F, FontStyle.Bold),
             ForeColor = Color.FromArgb(0, 120, 215),
             TextAlign = ContentAlignment.MiddleCenter,
             Location = new Point(0, 15),
@@ -56,7 +56,8 @@ public class RegisterForm : Form
         };
 
         int y = 70;
-        int labelX = 40, inputX = 160, inputW = 220, rowH = 32;
+        // FINAL2: căn cột nhãn/ô nhập giống màn hình đăng nhập (50/170, lề phải đối xứng 50px).
+        int labelX = 50, inputX = 170, inputW = 200, rowH = 32;
 
         var lblUsername = new Label { Text = "Tên đăng nhập:", Location = new Point(labelX, y), Size = new Size(120, 25) };
         _txtUsername = new SafeTextBox { Location = new Point(inputX, y), Size = new Size(inputW, 25) };
@@ -113,7 +114,9 @@ public class RegisterForm : Form
         {
             Text = "Đăng ký",
             Location = new Point(inputX, y),
-            Size = new Size(105, 32),
+            // FINAL2: hai nút rộng 97px cách nhau 6px, mép phải thẳng với cột ô nhập (370px) —
+            // đủ chỗ cho chữ đậm sau ApplyAll (giống cách sửa nút Đăng nhập ở LoginForm).
+            Size = new Size(97, 32),
             BackColor = Color.FromArgb(0, 120, 215),
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat
@@ -123,8 +126,8 @@ public class RegisterForm : Form
         _btnCancel = new Button
         {
             Text = "Hủy",
-            Location = new Point(inputX + 115, y),
-            Size = new Size(105, 32)
+            Location = new Point(inputX + 103, y),
+            Size = new Size(97, 32)
         };
         _btnCancel.Click += (s, e) => Close();
 
@@ -139,6 +142,10 @@ public class RegisterForm : Form
             lblFullName, _txtFullName, lblCountry, _txtCountry,
             _btnRegister, _btnCancel
         });
+
+        // FINAL2: áp theme tối giống màn hình đăng nhập (trước đây form còn nền sáng mặc định).
+        FrostyTheme.ApplyAll(this);
+        lblTitle.ForeColor = FrostyTheme.Accent;
     }
 
     private void TxtUsername_Validating(object? sender, CancelEventArgs e)

@@ -1,0 +1,220 @@
+﻿Ảnh chụp toàn bộ trang chức năng Pipe_Hub (đăng nhập player1 / admin / publisher1, chụp ngầm offscreen, cập nhật 18/12/2026 theo giao diện mới nhất)
+Tổng: 128 ảnh (36 ảnh gốc theo đợt chụp cũ + 14 ảnh kiểm chứng T4/T5 + 6 ảnh T5b + 9 ảnh T8 + 5 ảnh T8b + 3 ảnh T8c + 4 ảnh T8d + 8 ảnh T8e/T6 + 6 ảnh T8f + 9 ảnh T9 + 7 ảnh T9b + 7 ảnh T7/T9c + 10 ảnh T10 + 4 ảnh T11 bên dưới; player có 107 ảnh)
+
+player (player1/123456):
+  player/00-trang-chu-cua-hang.png
+  player/01-cua-hang-game.png
+  player/02-tim-kiem-game.png
+  player/03-gio-hang.png
+  player/04-thong-bao.png
+  player/05-wishlist.png
+  player/06-thu-vien.png
+  player/07-vi.png
+  player/08-lich-su-don-hang.png
+  player/09-ho-so.png
+  player/10-thanh-tich.png
+  player/11-ban-do.png
+  player/12-ho-tro.png
+  player/13-tro-ly-ao.png
+  player/14-ai-check-cau-hinh.png
+
+admin (admin/123456):
+  admin/00-dashboard.png
+  admin/01-quan-ly-nguoi-dung.png
+  admin/02-quan-ly-the-loai.png
+  admin/03-duyet-game.png
+  admin/04-duyet-nap-tien.png
+  admin/05-ho-tro.png
+  admin/06-log-he-thong.png
+  admin/07-lich-su-email.png
+  admin/08-cau-hinh-he-thong.png
+  admin/09-bao-cao-doanh-thu.png
+
+publisher (publisher1/123456):
+  publisher/00-quan-ly-game-mac-dinh.png
+  publisher/01-quan-ly-game.png
+  publisher/02-ban-phat-hanh.png
+  publisher/03-cau-hinh-gia.png
+  publisher/04-sinh-key.png
+  publisher/05-trang-game.png
+  publisher/06-thanh-tich.png
+  publisher/07-marketing.png
+  publisher/08-ban-do.png
+  publisher/09-dashboard.png
+  publisher/10-bao-cao-doanh-thu.png
+
+Bo sung kiem chung T4/T5 (21/12/2026, chup ngam offscreen):
+  player/15-t4-search-list.png        Tim kiem dang Danh sach anh (1920)
+  player/16-t4-search-empty.png       Tim kiem trang (khong ket qua + Xoa bo loc)
+  player/17-t4-search-table.png       Tim kiem che do Bang (DataGridView cu)
+  player/18-t4-wishlist.png           Wishlist dang hang (player1, 1920)
+  player/19-t4-search-1280.png        Tim kiem danh sach o 1280x800
+  player/20-t4-wishlist-1280.png      Wishlist o 1280x800
+  player/21-t5-cs2-top.png            Chi tiet CS2 (mien phi) dau trang 1920
+  player/22-t5-cs2-ai.png             Hop thoai AI Check tu trang CS2
+  player/23-t5-cs2-trailer.png        Hop thoai Trailer tu trang CS2
+  player/24-t5-cs2-cart.png           Gio hang sau khi them CS2 tu trang chi tiet
+  player/25-t5-cyberpunk-top.png      Chi tiet Cyberpunk 2077 dau trang 1920
+  player/26-t5-cyberpunk-mid.png      Chi tiet Cyberpunk cuon giua trang (cuon chua toi cuoi)
+  player/27-t5-owned-top.png          Chi tiet Dungeon Master (da so huu) dau trang
+  player/28-t5-owned-bottom.png       Dungeon Master phan duoi: cau hinh 2 cot + danh gia
+
+Bo sung kiem chung T5b (21/12/2026, sau backfill seed sale/cau hinh):
+  player/29-t5b-cyberpunk-top1920.png Cyberpunk dau trang 1920: chip -70% + gia goc gach + gia moi
+  player/30-t5b-cyberpunk-thumb.png   Sau khi bam thumbnail thu 3 (anh lon doi)
+  player/31-t5b-cyberpunk-1280-top.png Cyberpunk dau trang 1280x800: chip van dung
+  player/32-t5b-cyberpunk-1280-req.png Cyberpunk 1280: cau hinh hai cot Toi thieu/De nghi + danh gia
+  player/33-t5b-kingdom-builder-top.png Kingdom Builder dau trang (game seed, khong anh chup)
+  player/34-t5b-kingdom-builder-bottom.png Kingdom Builder cuoi trang: cau hinh 2 cot trong + danh gia trong
+
+Bo sung kiem chung T8 (21/12/2026, badge nhan muc danh gia + nha phat hanh that + trang thai trong):
+  player/35-t8-search-1920.png       Tim kiem 1920: badge muc danh gia du chu, khong con ten seed Alpha/Beta
+  player/36-t8-search-1280.png       Tim kiem 1280x800: badge + the game van dung
+  player/37-t8-cart-empty-1920.png   Gio hang trong (player3) 1920: loi nhan + nut Ve cua hang
+  player/38-t8-cart-empty-1280.png   Gio hang trong (player3) 1280x800
+  player/39-t8-notif-empty-1920.png  Thong bao trong (player1) 1920: panel can giua + nut Ve cua hang
+  player/40-t8-notif-empty-1280.png  Thong bao trong (player1) 1280x800
+  player/41-t8-wishlist-empty-1920.png Wishlist trong (player3) 1920
+  player/42-t8-wishlist-empty-1280.png Wishlist trong (player3) 1280x800
+  player/43-t8-storefront-1280.png   Trang chu 1280x800: hero badge muc danh gia + nha phat hanh that (Valve)
+
+Bo sung kiem chung T8b (21/12/2026):
+  player/44-t8b-notif-lammoi-1920.png Thong bao: nut Lam moi dung FrostyButton cua theme
+  player/45-t8b-storefront-1280-hero-con-cat.png Trang chu 1280: hero VAN bi cat mep phai (Chua dat, xem STEAM_UI_GUIDE_2)
+  player/46-t8b-search-meta-1920.png Tim kiem 1920: badge theo ti le Steam that (PUBG Hoan hop, Apex Phan lon tich cuc)
+  player/47-t8b-wishlist-an-nha-phat-hanh.png Wishlist: dong nha phat hanh trong da an
+  player/48-t8b-search-meta-1280.png Tim kiem 1280: badge meta van dung
+
+Bo sung kiem chung T8c (21/12/2026, hero khi doi kich thuoc cua so):
+  player/49-t8c-a-native-1280.png    Mo thang o 1280x800: hero vua cua so, mep trai Offers trung mep trai hero
+  player/50-t8c-b-shrink-1280.png    Mo 1920 roi thu ve 1280: hero VAN tran mep phai (Chua dat)
+  player/51-t8c-c-enlarge-1920.png   Mo 1280 roi phong len 1920: noi dung giu be rong 1241, chua gian (Chua dat)
+
+Bo sung kiem chung T8d (21/12/2026):
+  player/52-t8d-storefront-1280-darkscroll.png Trang chu 1280: thanh cuon phai toi mau
+  player/53-t8d-storefront-1920-darkscroll.png Trang chu phong to 1920: thanh cuon phai toi mau (truoc la trang)
+  player/54-t8d-helldivers-1280.png  HELLDIVERS 2 o 1280: ten day du khong bi cat
+  player/55-t8d-rainbowsix-1280.png  Rainbow Six o 1280: ten dai van mat phan sau dong dau (Chua dat mot phan)
+
+Bo sung kiem chung T8e/T6 (22/12/2026):
+  player/56-t8e-helldivers-1280.png  HELLDIVERS 2 o 1280: ten day du (Chua dat: van doc mem data 56px)
+  player/57-t8e-rainbowsix-1280.png  Rainbow Six o 1280: chi con dong dau, khong thay dau … (Chua dat sau 2 lan sua)
+  player/58-t6-home-1920.png         Thu vien trang chu 1920: Choi gan day + Tat ca + Goi y (player1 co 2 game)
+  player/59-t6-game-1920-ach-bar-overflow.png Trang game 1920: thanh tien do THANH TU VU tran va de chu (Chua dat)
+  player/60-t6-playing-1920.png      Dang choi: nut doi thanh DUNG, o Thoi gian choi kem dong ho dem
+  player/61-t6-stopped-1920.png      Sau khi DUNG: nut tro lai CHOI, Lan choi cuoi cap nhat theo thoi gian thuc
+  player/62-t6-home-1280.png         Thu vien trang chu 1280x800
+  player/63-t6-empty-1920.png        Thu vien trong (playerempty): loi nhan + nut Ve cua hang
+
+Bo sung kiem chung T8f (22/12/2026):
+  player/64-t8f-rainbowsix-1280.png  Rainbow Six o 1280: ten 16pt + dau … ro rang (hero tu ve)
+  player/65-t8f-cs2-1280.png         Counter-Strike 2 o 1280: ten day du 20pt
+  player/66-t8f-helldivers-1280.png  HELLDIVERS 2 o 1280: ten day du 16pt
+  player/67-t8f-lib-game-1920.png    Thu vien trang game 1920: thanh tien do 160px + % ben phai, khong de chu
+  player/68-t8f-lib-game-1280.png    Thu vien trang game 1280: thanh tien do van dung, khong de chu
+  player/69-t8f-store-1920.png       Trang chu 1920: hero HELLDIVERS 2 day du o 16pt
+
+Bo sung kiem chung T9 (22/12/2026):
+  player/70-t9-store-1920.png        Trang chu 1920: NPH day du, Xep hang day du, gia kem đ (PriceBlock)
+  player/71-t9-search-1920.png       Tim kiem 1920: hang nut day van bi cat o mep duoi (Chua dat)
+  player/72-t9-search-1280.png       Tim kiem 1280: hang nut day van bi cat o mep duoi (Chua dat)
+  player/73-t9-wish-1920.png         Wishlist 1920: hang nut day van bi cat o mep duoi (Chua dat)
+  player/74-t9-wish-1280.png         Wishlist 1280: hang nut day van bi cat o mep duoi (Chua dat)
+  player/75-t9-lib-home-1920.png     Thu vien trang chu 1920: bia sinh tu dong cho game seed thieu anh
+  player/76-t9-lib-home-1280.png     Thu vien trang chu 1280: bia sinh tu dong
+  player/77-t9-lib-game-1920.png     Thu vien trang game 1920: banner sinh + thanh tien do sat chu
+  player/78-t9-lib-game-1280.png     Thu vien trang game 1280: banner sinh + thanh tien do khong de chu
+
+Bo sung kiem chung T9b (22/12/2026):
+  player/79-t9b-detail-cyber-1920-top.png    Chi tiet Cyberpunk 1920 dau trang: mo ta xuong dong, chip -70% o khung Mua, Nha phat hanh: CD PROJEKT RED khong lap tien to
+  player/80-t9b-detail-cyber-1920-bottom.png Chi tiet Cyberpunk 1920 cuoi trang: cau hinh 2 cot + danh gia
+  player/81-t9b-detail-cs2-1920-top.png      Chi tiet CS2 1920 dau trang: mo ta xuong dong dung, Nha phat hanh: Valve
+  player/82-t9b-detail-cyber-1280.png        Chi tiet Cyberpunk 1280 dau trang: chip -70% dung, mo ta khong tran mep
+  player/83-t9b-detail-cs2-1280.png          Chi tiet CS2 1280 dau trang
+  player/84-t9b-search-1280.png              Tim kiem 1280 sau sua thu tu Dock: hang nut day hien du chu
+  player/85-t9b-wish-1280.png                Wishlist 1280 sau sua thu tu Dock: hang nut day hien du chu
+
+Bo sung kiem chung T7/T9c (22/12/2026):
+  player/86-t7-cart-1920.png                 Gio hang 1920: hang 72px + khung Tong uoc tinh + nut Thanh toan/Xoa het
+  player/87-t7-cart-1280.png                 Gio hang 1280: ten game khong bi cat sau khi an badge rong
+  player/88-t7-wallet-1920.png               Vi 1920: so du lon + the menh gia 50/100/200/500k + lich su DataGridView
+  player/89-t7-profile-1920.png              Ho so 1920: avatar + thong ke + Choi gan day + nut Sua ho so
+  player/90-t9c-wish-1280.png                Wishlist 1280: bia sinh tu dong GeneratedCover cho game thieu anh
+  player/91-t9c-lib-home-1280.png            Thu vien trang chu 1280: bia doc sinh tu dong, ten xuong dong du
+  player/92-t9c-detail-cyber-1280.png        Chi tiet Cyberpunk 1280: nut Trailer khong de thumbnail, khong con dong Ngon ngu trong
+
+Bo sung kiem chung T10 (22/12/2026, kem anh cat vung phong to 2 lan):
+  player/93-t10-cart-1920.png                Gio hang 1920: hang 72px + Tong uoc tinh, ten game day du
+  player/94-t10-cart-1280-title-cut.png      Gio hang 1280: ten game van bi cat "Counter-Str..." (Chua dat sau 2 lan sua)
+  player/95-t10-wallet-1920.png              Vi 1920: so du lon khong cat, the menh gia + lich su
+  player/96-t10-wallet-1280.png              Vi 1280: so du day du
+  player/97-t10-profile-1920.png             Ho so 1920: cot giua can giua, chua thay dong thanh tich trong khung
+  player/98-t10-profile-1280.png             Ho so 1280
+  player/99-t10-detail-cyber-1280.png        Chi tiet Cyberpunk 1280: cot phai khong tran mep
+  player/100-t10-crop-detail-right-1280.png  Cat 2x cot phai chi tiet 1280: chu xuong dong dung, khong cat giua chu
+  player/101-t10-crop-cart-1280.png          Cat 2x hang gio 1280: ten van bi cat (Chua dat)
+  player/102-t10-crop-wallet-1280.png        Cat 2x so du Vi 1280: 202.000d day du khong cat dau
+
+Bo sung kiem chung T11 (22/12/2026, chup tren ban sao DB PipeHubDbT11):
+  player/103-t11-cart-1920.png               Gio hang 1920 (3 game co gia): ten day du, tong 2.980.000d, nut Nap vi khi thieu so du
+  player/104-t11-cart-1280.png               Gio hang 1280: ten game khong con bi cat
+  player/105-t11-profile-1920.png            Ho so 1920: Thanh tuu gan day o tren Choi gan day
+  player/106-t11-profile-1280.png            Ho so 1280: thu tu moi dung
+
+Bo sung kiem chung T13 (24/12/2026, chup ngam PIPEHUB_OFFSCREEN=1 + UIA/PrintWindow, ca 1920 lan 1280):
+  player/107-t13-store-1920.png            Trang chu 1920: MenuStrip nho chu xam, nav 1 hang, o tim #316282 + kinh lup + placeholder "tim kiem", hero khong o toi thua, gia 1 dong goc duoi-phai
+  player/107-t13-store-1920-clientonly.png Ban sao chi client-area cua 107 (doi chung muc 5: khong dai den mep trai)
+  player/108-t13-store-1280.png            Trang chu 1280: ten hero cat "..." dung, gia khong de nut Xem chi tiet
+  player/109-t13-search-1920.png           Tim kiem 1920: danh sach anh + bo loc, gia/danh gia day du
+  player/110-t13-search-1280.png           Tim kiem 1280
+  player/111-t13-detail-cyber-1920.png     Chi tiet Cyberpunk 1920: khung mua gradient thong nhat, chip -70% co nen, gia 297.000d day du, mo ta khong cat mep phai, 3 nut phu cung kieu 1 hang
+  player/112-t13-detail-cyber-1280.png     Chi tiet Cyberpunk 1280: chu khong con bi cat o mep phai cot phai
+  player/113-t13-library-1920.png          Thu vien 1920: tab THU VIEN sang dung kieu nav dang chon
+  player/114-t13-library-1280.png          Thu vien 1280
+  player/115-t13-cart1-1920.png            Gio hang 1 mon 1920: hang ~72px, gia can phai/giua doc, khung Tong 300px, nen duoi lien mach
+  player/116-t13-cart1-1280.png            Gio hang 1 mon 1280: nen duoi lien mach, khong mang den tron
+  player/117-t13-wallet-1920.png           Vi 1920: so du 202.000d + the menh gia + lich su
+  player/118-t13-wallet-1280.png           Vi 1280
+  player/119-t13-notifications-1920.png    Thong bao 1920: trang thai trong co nut Ve cua hang
+  player/120-t13-notifications-1280.png    Thong bao 1280
+  player/121-t13-profile-1920.png          Ho so 1920: Thanh tuu gan day tren Choi gan day
+  player/122-t13-profile-1280.png          Ho so 1280
+  player/123-t13-cart3-1920.png            Gio hang 3 mon 1920 (DB sao PipeHubDbT11): ten day du, canh bao so du xuong 2 dong day du, nut Nap vi
+  player/124-t13-cart3-1280.png            Gio hang 3 mon 1280
+  admin/10-t13-dashboard-1920.png          Dashboard Admin khung dau 1920: KPI dung nhung bieu do TRONG (chi truc 0-10) - Chua dat
+  admin/11-t13-dashboard-1280.png          Dashboard Admin sau resize 1280: cot/doanh thu + CCU + pie hien du (chung minh du lieu dung, loi o khung dau)
+  publisher/11-t13-dashboard-1920.png      Dashboard Publisher 1920: mo dung trang THONG KE (nav sang dung), bieu do khung dau TRONG - Chua dat phan bieu do
+  publisher/12-t13-dashboard-1280.png      Dashboard Publisher 1280: dung trang, bieu do van trong o khung dau
+Tong so anh trong 3 thu muc player/admin/publisher sau T13: 151.
+
+Bo sung kiem chung T14 (24/12/2026, chup ngam ca 1920 lan 1280):
+  player/125-t14-store-1920.png           Trang chu 1920: 1 StatusStrip mong chu xam nho (khong grip), ListBox The loai hien du items (Normal), hero gia cung hang nut Xem chi tiet, tab CAUA HANG khong vien focus
+  player/126-t14-store-1280.png           Trang chu 1280: tuong tu, hero can hang dung o 1280
+  player/127-t14-detail-cyber-1920.png    Chi tiet Cyberpunk 1920: tab CAUA HANG khong con vien focus, giong het trang chu
+  player/128-t14-library-1920.png         Thu vien 1920: 7 game (them 5 game co anh bia that), nut Lam moi nho thay dai ToolStrip, 1 StatusStrip
+  player/129-t14-library-1280.png         Thu vien 1280
+  player/130-t14-cart-1920.png            Gio hang 1920: het 2 mang lech mau goc duoi, 3 nut phai gian deu 8px, 1 StatusStrip
+  player/131-t14-cart-1280.png            Gio hang 1280
+Tong so anh trong 3 thu muc player/admin/publisher sau T14: 158.
+
+Bo sung kiem chung FINAL (24/12/2026, truoc khi nop):
+  admin/12-final-dashboard-max.png         Dashboard Admin maximize khung dau: bieu do hien du sau khi sua (tao lai control sau bind)
+  publisher/13-final-dashboard-max.png     Dashboard Publisher maximize khung dau: dung trang THONG KE, bieu do hien du
+  admin/10-t13-dashboard-1920.png          Da chup lai sau sua: khung dau 1920 (khong maximize) cung hien du bieu do
+  admin/11-t13-dashboard-1280.png          Da chup lai sau sua: hien du o 1280
+Tong so anh trong 3 thu muc player/admin/publisher sau FINAL: 160.
+
+Bo sung FINAL-B (24/12/2026, thuc hien Phuong an B da duyet):
+  player/132-final-store-1920.png          Trang chu 1920 sau backfill: bo loc chi con 8 muc (Tat ca + 7 the loai chuan), the game hien the loai chuan
+  admin/12-final-dashboard-max.png         Dashboard Admin maximize: bieu do tron co chu thich ten the loai ben phai, chu sang tren nen toi
+  publisher/13-final-dashboard-max.png     Dashboard Publisher maximize: dung trang THONG KE, chu thich bieu do tron day du
+Tong so anh trong 3 thu muc player/admin/publisher sau FINAL-B: 161.
+
+Bo sung FINAL2 (24/12/2026, truoc khi nop):
+  admin/13-final2-dashboard-1920.png       Dashboard Admin tren ban sao DB PipeHubDbT12, cua so thuong ngoai man hinh (khong maximize): nhan KPI cao hon khong cat chan chu, bieu do hien du khung dau
+Tong so anh trong 3 thu muc player/admin/publisher sau FINAL2: 162.
+  player/133-final-login.png               Man hinh dang nhap sau sua: nut Dang nhap khong con cat chu, checkbox Hien mat khau khong con de len o mat khau
+Tong so anh trong 3 thu muc player/admin/publisher sau FINAL-login: 162.
+  player/134-final-register.png            Man hinh Dang ky sau sua: theme toi dong bo dang nhap, cot nhan/o nhap thang hang 50/170, nut khong cat chu
+Tong so anh trong 3 thu muc player/admin/publisher sau FINAL-login: 163.
+  player/135-perf-store-scrolled.png       Trang chu da cuon (PERF): khong con vet lap ghosting o cot loc/the game sau khi them double-buffer + bilinear + gioi hanbadge song song

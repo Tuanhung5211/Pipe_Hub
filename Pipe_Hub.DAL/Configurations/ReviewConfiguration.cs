@@ -21,6 +21,18 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
         builder.Property(r => r.Content)
             .HasMaxLength(2000);
 
+        builder.Property(r => r.Username)
+            .HasMaxLength(200);
+
+        builder.Property(r => r.Avatar)
+            .HasMaxLength(500);
+
+        builder.Property(r => r.HoursOnRecord)
+            .HasMaxLength(100);
+
+        builder.Property(r => r.PostDate)
+            .HasMaxLength(100);
+
         // Unique composite — mỗi user chỉ review 1 game 1 lần
         // HasFilter loại review đã xóa mềm → user có thể viết lại sau khi xóa
         builder.HasIndex(r => new { r.UserId, r.GameId })
