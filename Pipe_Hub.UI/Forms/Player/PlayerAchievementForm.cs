@@ -25,6 +25,8 @@ public class PlayerAchievementForm : Form
     {
         _achievementService = achievementService;
         InitializeComponents();
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "thành tựu", "Tìm tên game hoặc thành tựu", "Không có thành tích phù hợp");
+        Load += (_, _) => WorkspaceStyle.PlayerHistory(_grid);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 
@@ -33,10 +35,10 @@ public class PlayerAchievementForm : Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        Text = "Thành tích của tôi";
+        Text = "Thành tựu của tôi";
         ClientSize = new Size(900, 550);
         StartPosition = FormStartPosition.CenterParent;
-        Font = new Font("Segoe UI", 9F);
+        Font = FrostyTheme.UiFont;
         MinimumSize = new Size(700, 400);
 
         // ===== ToolStrip =====
@@ -94,8 +96,7 @@ public class PlayerAchievementForm : Form
         await this.RunSafeAsync(async () =>
         {
             _allAchievements = (await _achievementService.GetMyAchievementsAsync()).ToList();
-            BindToGrid(_allAchievements);
-            UpdateStatus(_allAchievements.Count);
+            if (!IsDisposed) OnSearchChanged(_txtSearch.Text);
         });
     }
 
@@ -108,10 +109,9 @@ public class PlayerAchievementForm : Form
             return;
         }
 
+        var term = StoreSearch.Normalize(keyword);
         var filtered = _allAchievements.Where(a =>
-            a.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-            a.GameTitle.Contains(keyword, StringComparison.OrdinalIgnoreCase)
-        ).ToList();
+            StoreSearch.Normalize($"{a.Name} {a.GameTitle} {a.Description}").Contains(term)).ToList();
 
         BindToGrid(filtered);
         UpdateStatus(filtered.Count);
@@ -130,13 +130,13 @@ public class PlayerAchievementForm : Form
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Tên thành tích",
+            HeaderText = "Thành tựu",
             DataPropertyName = "Name",
             FillWeight = 30
         });
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Game",
+            HeaderText = "Trò chơi",
             DataPropertyName = "GameTitle",
             FillWeight = 25
         });
@@ -148,9 +148,9 @@ public class PlayerAchievementForm : Form
         });
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Ngày đạt",
+            HeaderText = "Mở khóa lúc",
             DataPropertyName = "UnlockedAt",
-            FillWeight = 15,
+            FillWeight = 20,
             DefaultCellStyle = new DataGridViewCellStyle { Format = "dd/MM/yyyy HH:mm" }
         });
 

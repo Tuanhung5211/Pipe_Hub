@@ -137,6 +137,18 @@ public class SupportServiceRefundTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task QuickRefundAsync_SimulatedPaymentCannotCreditWallet()
+    {
+        await using var db = _factory.CreateDbContext();
+        var order = await db.Orders.SingleAsync(o => o.Id == _orderId);
+        order.PaymentMethod = DemoPayments.Method;
+        await db.SaveChangesAsync();
+        Assert.False((await CreateServiceAsAdmin().QuickRefundAsync(_ticketId)).IsSuccess);
+        Assert.Empty(await db.Transactions.ToListAsync());
+        Assert.Equal(KeyStatus.Activated, (await db.GameKeys.SingleAsync(k => k.Id == _keyId)).Status);
+    }
+
+    [Fact]
     public async Task QuickRefundAsync_CompletedOrder_RefundsWalletRevokesKeyResolvesTicket()
     {
         var service = CreateServiceAsAdmin();

@@ -97,9 +97,9 @@ public class TrailerForm : Form
         bottom.Controls.Add(btnOpen);
     }
 
-    private static string BuildPlayerHtml(string url)
+    internal static string BuildPlayerHtml(string url)
     {
-        var escaped = url.Replace("\\", "\\\\").Replace("'", "\\'");
+        var escaped = System.Text.Json.JsonSerializer.Serialize(url);
         return $$"""
             <!DOCTYPE html>
             <html>
@@ -111,51 +111,16 @@ public class TrailerForm : Form
             <body>
               <video id="v" controls autoplay muted playsinline></video>
               <script>
-                var url = '{{escaped}}';
+                var url = {{escaped}};
                 var v = document.getElementById('v');
-                if (window.Hls && Hls.isSupported()) {
+                function failed() { window.chrome?.webview?.postMessage("failed"); }
+                v.addEventListener('error', failed);
+                if (/\.m3u8([?#]|$)/i.test(url) && window.Hls && Hls.isSupported()) {
                   var hls = new Hls();
+                  hls.on(Hls.Events.ERROR, function (_, data) { if (data.fatal) failed(); });
                   hls.loadSource(url);
                   hls.attachMedia(v);
                   hls.on(Hls.Events.MANIFEST_PARSED, function () { v.play().catch(function () {}); });
-                } else {
-                  v.src = url;
-                  v.play().catch(function () {});
-                }
-              </script>
-            </body>
-            </html>
-            """;
-    }
-
-    /// <summary>Trang phát tối giản cho hover-preview trên thẻ game: không controls, tắt tiếng, lặp vô hạn.</summary>
-    internal static string BuildHoverHtml(string url)
-    {
-        var escaped = url.Replace("\\", "\\\\").Replace("'", "\\'");
-        return $$"""
-            <!DOCTYPE html>
-            <html>
-            <head>
-              <meta charset="utf-8" />
-              <style>html,body{margin:0;padding:0;background:#000;height:100%;width:100%;overflow:hidden}video{width:100%;height:100%;object-fit:cover;background:#000}</style>
-              <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
-            </head>
-            <body>
-              <video id="v" muted loop autoplay playsinline></video>
-              <script>
-                var url = '{{escaped}}';
-                var v = document.getElementById('v');
-                if (window.Hls && Hls.isSupported()) {
-                  var hls = new Hls({ maxBufferLength: 20 });
-                  hls.loadSource(url);
-                  hls.attachMedia(v);
-                  hls.on(Hls.Events.MANIFEST_PARSED, function () {
-                    v.play().catch(function () {});
-                    if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage('ready');
-                  });
-                  hls.on(Hls.Events.ERROR, function (data) {
-                    if (data && data.fatal && window.chrome && window.chrome.webview) window.chrome.webview.postMessage('error');
-                  });
                 } else {
                   v.src = url;
                   v.play().catch(function () {});

@@ -204,7 +204,7 @@ public class PaymentService : IPaymentService
 
     public async Task<Result<string>> CreateMarketingPaymentUrlAsync(string packageName, decimal amount)
     {
-        if (!_currentUser.IsPublisher)
+        if (!_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Publisher mới có quyền mua gói Marketing.");
         }

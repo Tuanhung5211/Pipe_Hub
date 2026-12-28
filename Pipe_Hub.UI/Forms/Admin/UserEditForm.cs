@@ -49,137 +49,32 @@ public class UserEditForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        Font = new Font("Segoe UI", 9F);
-
+        Font = FrostyTheme.UiFont;
         _errorProvider = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink };
-
-        var lblTitle = new Label
-        {
-            Text = _isEdit ? "SỬA NGƯỜI DÙNG" : "THÊM NGƯỜI DÙNG",
-            Font = new Font("Segoe UI", 14F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215),
-            TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(0, 15),
-            Size = new Size(440, 32)
-        };
-
-        var controls = new List<Control> { lblTitle };
-
-        int y = 65;
-        const int labelX = 30, inputX = 160, inputW = 250, rowH = 34;
-
-        // Username
-        controls.Add(new Label { Text = "Tên đăng nhập:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _txtUsername = new TextBox
-        {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25),
-            ReadOnly = _isEdit,
-            BackColor = _isEdit ? SystemColors.Control : Color.White
-        };
-        if (_isEdit && _existingUser is not null)
-        {
-            _txtUsername.Text = _existingUser.Username;
-        }
+        _txtUsername = new TextBox { ReadOnly = _isEdit, Text = _existingUser?.Username ?? "" };
+        _txtEmail = new TextBox { Text = _existingUser?.Email ?? "" };
+        _txtFullName = new TextBox { Text = _existingUser?.FullName ?? "" };
         _txtUsername.Validating += TxtUsername_Validating;
-        controls.Add(_txtUsername);
-        y += rowH;
-
-        // Email
-        controls.Add(new Label { Text = "Email:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _txtEmail = new TextBox
-        {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25)
-        };
-        if (_isEdit && _existingUser is not null)
-        {
-            _txtEmail.Text = _existingUser.Email;
-        }
         _txtEmail.Validating += TxtEmail_Validating;
-        controls.Add(_txtEmail);
-        y += rowH;
-
-        // FullName
-        controls.Add(new Label { Text = "Họ tên:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _txtFullName = new TextBox
-        {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25)
-        };
-        if (_isEdit && _existingUser is not null)
-        {
-            _txtFullName.Text = _existingUser.FullName;
-        }
         _txtFullName.Validating += TxtFullName_Validating;
-        controls.Add(_txtFullName);
-        y += rowH;
-
-        // Password — chỉ hiện khi Thêm mới
+        var fields = new List<(string, Control)>
+        {
+            ("Tên đăng nhập", _txtUsername), ("Email", _txtEmail), ("Họ tên", _txtFullName)
+        };
         if (!_isEdit)
         {
-            controls.Add(new Label { Text = "Mật khẩu:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-            _txtPassword = new TextBox
-            {
-                Location = new Point(inputX, y),
-                Size = new Size(inputW, 25),
-                UseSystemPasswordChar = true
-            };
+            _txtPassword = new TextBox { UseSystemPasswordChar = true };
             _txtPassword.Validating += TxtPassword_Validating;
-            controls.Add(_txtPassword);
-            y += rowH;
+            fields.Add(("Mật khẩu", _txtPassword));
         }
-
-        // Role
-        controls.Add(new Label { Text = "Vai trò:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _cboRole = new ComboBox
-        {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25),
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        controls.Add(_cboRole);
-        y += rowH;
-
-        // IsActive
-        _chkIsActive = new CheckBox
-        {
-            Text = "Hoạt động",
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25),
-            Checked = _existingUser?.IsActive ?? true
-        };
-        controls.Add(_chkIsActive);
-        y += rowH + 8;
-
-        // Buttons
-        _btnSave = new Button
-        {
-            Text = "Lưu",
-            Location = new Point(inputX, y),
-            Size = new Size(120, 32),
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
+        _cboRole = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+        _chkIsActive = new CheckBox { Text = "Hoạt động", Checked = _existingUser?.IsActive ?? true, AutoSize = true };
+        fields.Add(("Vai trò", _cboRole));
+        fields.Add(("Trạng thái", _chkIsActive));
+        _btnSave = new Pipe_Hub.UI.Controls.FrostyButton(secondary: true);
         _btnSave.Click += BtnSave_Click;
-
-        _btnCancel = new Button
-        {
-            Text = "Hủy",
-            Location = new Point(inputX + 130, y),
-            Size = new Size(120, 32)
-        };
-        _btnCancel.Click += (s, e) => Close();
-
-        controls.Add(_btnSave);
-        controls.Add(_btnCancel);
-
-        AcceptButton = _btnSave;
-        CancelButton = _btnCancel;
-
-        ClientSize = new Size(440, y + 60);
-        Controls.AddRange(controls.ToArray());
+        _btnCancel = new Pipe_Hub.UI.Controls.FrostyButton();
+        AdminEditor.Build(this, _isEdit ? "Sửa người dùng" : "Thêm người dùng", fields, _btnSave, _btnCancel);
     }
 
     private async Task LoadRolesAsync()

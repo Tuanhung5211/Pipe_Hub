@@ -9,65 +9,71 @@ namespace Pipe_Hub.BLL.Reports;
 /// </summary>
 public class ExcelReportBuilder : IReportBuilder
 {
-    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null)
-    {
-        return Task.Run(() =>
+    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null) =>
+        BuildAsync(new RevenueReport(title, "", false, data.Select(RevenueRow.FromOrder).ToArray()), outputPath, progress);
+
+    public Task BuildAsync(RevenueReport report, string outputPath, IProgress<int>? progress = null) =>
+        Task.Run(() =>
         {
             using var workbook = new XLWorkbook();
-            var worksheet = workbook.Worksheets.Add("Doanh Thu");
+            var sheet = workbook.Worksheets.Add("Doanh Thu");
+            var columns = report.Columns;
+            var title = sheet.Range(1, 1, 1, columns.Count).Merge();
+            title.FirstCell().Value = report.Title;
+            title.Style.Font.Bold = true;
+            title.Style.Font.FontSize = 16;
+            title.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            sheet.Row(1).Height = 26;
+            sheet.Range(2, 1, 2, columns.Count).Merge().FirstCell().Value = $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}";
+            sheet.Range(3, 1, 3, columns.Count).Merge().FirstCell().Value = report.Period;
 
-            // ==== 1. Tiêu đề (merge A1:F1) ====
-            worksheet.Range("A1:F1").Merge();
-            var titleCell = worksheet.Cell("A1");
-            titleCell.Value = title;
-            titleCell.Style.Font.Bold = true;
-            titleCell.Style.Font.FontSize = 16;
-            titleCell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-            titleCell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-            worksheet.Row(1).Height = 26;
-
-            // ==== 2. Ngày xuất ====
-            worksheet.Range("A2:F2").Merge();
-            worksheet.Cell("A2").Value = $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}";
-
-            // ==== 3. Header cột (dòng 4) ====
-            string[] headers =
+            const int header = 4;
+            for (int i = 0; i < columns.Count; i++)
             {
-                "Mã đơn", "Ngày tạo", "Khách hàng", "Số lượng game", "Tổng tiền", "Trạng thái"
-            };
-            const int headerRow = 4;
-
-            for (int i = 0; i < headers.Length; i++)
-            {
-                var cell = worksheet.Cell(headerRow, i + 1);
-                cell.Value = headers[i];
-                cell.Style.Font.Bold = true;
-                cell.Style.Fill.BackgroundColor = XLColor.LightGray;
-                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-                cell.Style.Border.BottomBorder = XLBorderStyleValues.Thin;
+                sheet.Cell(header, i + 1).Value = columns[i].Caption;
+                sheet.Column(i + 1).Width = Math.Max(11, columns[i].Weight * 1.4);
             }
+            var headings = sheet.Range(header, 1, header, columns.Count);
+            headings.Style.Font.Bold = true;
+            headings.Style.Fill.BackgroundColor = XLColor.LightGray;
+            sheet.SheetView.FreezeRows(header);
 
-            // ==== 4. Dữ liệu (từ dòng 5) ====
-            int row = headerRow + 1;
-            foreach (var order in data)
+            int row = header;
+            int percent = 0;
+            foreach (var item in report.Rows)
             {
-                worksheet.Cell(row, 1).Value = order.OrderCode;
-                worksheet.Cell(row, 2).Value = order.CreatedAt;
-                worksheet.Cell(row, 2).Style.DateFormat.Format = "dd/MM/yyyy HH:mm";
-                worksheet.Cell(row, 3).Value = order.Username;
-                worksheet.Cell(row, 4).Value = order.Items.Sum(i => i.Quantity);
-                worksheet.Cell(row, 5).Value = order.TotalAmount;
-                worksheet.Cell(row, 5).Style.NumberFormat.Format = "#,##0";
-                worksheet.Cell(row, 6).Value = order.Status;
                 row++;
-                // T12: báo tiến độ theo số dòng đã ghi (0..100) cho ProgressBar ở UI.
-                if (data.Count > 0)
-                    progress?.Report(Math.Min(100, (int)(100.0 * (row - headerRow - 1) / data.Count)));
+                for (int i = 0; i < columns.Count; i++)
+                {
+                    var cell = sheet.Cell(row, i + 1);
+                    switch (columns[i].Value(item))
+                    {
+                        case DateTime date:
+                            cell.Value = date;
+                            cell.Style.DateFormat.Format = "dd/MM/yyyy HH:mm";
+                            break;
+                        case decimal amount:
+                            cell.Value = amount;
+                            cell.Style.NumberFormat.Format = "#,##0";
+                            break;
+                        case int quantity: cell.Value = quantity; break;
+                        case string text:
+                            cell.Value = text;
+                            cell.Style.Alignment.WrapText = true;
+                            break;
+                    }
+                }
+                int next = (int)(90.0 * (row - header) / report.Rows.Count);
+                if (next > percent) progress?.Report(percent = next);
             }
-
-            // ==== 5. Điều chỉnh độ rộng + lưu file ====
-            worksheet.Columns().AdjustToContents();
+            if (row > header) sheet.Range(header, 1, row, columns.Count).SetAutoFilter();
+            var total = sheet.Range(row + 1, 1, row + 1, columns.Count);
+            total.Style.Font.Bold = true;
+            total.FirstCell().Value = "Tổng doanh thu";
+            var amountCell = sheet.Cell(row + 1, columns.ToList().FindIndex(c => c.Property == nameof(RevenueRow.Amount)) + 1);
+            amountCell.Value = report.Total;
+            amountCell.Style.NumberFormat.Format = "#,##0";
             workbook.SaveAs(outputPath);
+            progress?.Report(100);
         });
-    }
 }

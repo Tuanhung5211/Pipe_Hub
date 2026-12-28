@@ -1,5 +1,6 @@
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Publisher;
@@ -133,26 +134,24 @@ public class PricingEditForm : Form
         if (saleEnd <= saleStart) saleEnd = saleStart.AddDays(7);
 
         controls.Add(new Label { Text = "Bắt đầu:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _dtpSaleStart = new DateTimePicker
+        _dtpSaleStart = new FrostyDatePicker
         {
             Location = new Point(inputX, y),
             Size = new Size(inputW, 25),
             Format = DateTimePickerFormat.Custom,
             CustomFormat = "dd/MM/yyyy HH:mm",
-            ShowUpDown = true,
             Value = saleStart
         };
         controls.Add(_dtpSaleStart);
         y += rowH;
 
         controls.Add(new Label { Text = "Kết thúc:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _dtpSaleEnd = new DateTimePicker
+        _dtpSaleEnd = new FrostyDatePicker
         {
             Location = new Point(inputX, y),
             Size = new Size(inputW, 25),
             Format = DateTimePickerFormat.Custom,
             CustomFormat = "dd/MM/yyyy HH:mm",
-            ShowUpDown = true,
             Value = saleEnd
         };
         controls.Add(_dtpSaleEnd);

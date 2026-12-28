@@ -1,478 +1,259 @@
+using System.Drawing.Drawing2D;
+using System.Globalization;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Controls;
+using Pipe_Hub.UI.Forms.Main;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Player;
 
-/// <summary>
-/// Hồ sơ (T7 Bước 3, làm theo mô tả — chưa đối chiếu ảnh `ref/client/`):
-/// trái là avatar lớn (chữ cái đầu), tên hiển thị, quốc gia, vai trò và nút
-/// "Sửa hồ sơ" mở hộp thoại riêng (giữ toàn bộ validate cũ trong EditProfileDialog);
-/// phải là số liệu (game sở hữu, giờ chơi, thành tích), khối Chơi gần đây
-/// (bìa nhỏ) và thành tích gần đây. Dữ liệu lấy từ service có sẵn.
-/// </summary>
 public class ProfileForm : Form
 {
     private readonly IUserService _userService;
     private readonly ILibraryService _libraryService;
     private readonly IAchievementService _achievementService;
-    private readonly ImageCache _cache = new(ImageCacheCapacity);
-    private const int ImageCacheCapacity = 60;
-
-    private Label _lblAvatarLetter = null!;
-    private Label _lblDisplayName = null!;
-    private Label _lblUsername = null!;
-    private Label _lblCountry = null!;
-    private Label _lblRole = null!;
-    private Label _lblStats = null!;
-    private FlowLayoutPanel _recentFlow = null!;
-    private Label _lblRecentEmpty = null!;
-    private FlowLayoutPanel _achFlow = null!;
-    private Label _lblAchEmpty = null!;
-    private FrostyButton _btnEdit = null!;
-    private FrostyButton _btnReload = null!;
-
+    private readonly ImageCache _cache = new(16);
+    private readonly DarkScrollPanel _scroll = new()
+    {
+        Dock = DockStyle.Fill, BackColor = FrostyTheme.DetailBackdrop, Tag = FrostyTheme.StoreStyled
+    };
+    private readonly BufferedPanel _banner = new() { Dock = DockStyle.Top, BackColor = FrostyTheme.Panel };
+    private readonly BufferedPanel _activity = new() { Dock = DockStyle.Fill, BackColor = FrostyTheme.DetailBackdrop };
+    private readonly BufferedPanel _summary = new() { Dock = DockStyle.Fill, BackColor = FrostyTheme.PanelSoft };
+    private readonly TableLayoutPanel _body = new() { Dock = DockStyle.Top, RowCount = 1, ColumnCount = 2 };
+    private readonly FrostyButton _btnEdit = new(secondary: true) { Text = "Sửa hồ sơ", Dock = DockStyle.Top };
+    private readonly FrostyButton _btnReload = new() { Text = "Tải lại", Dock = DockStyle.Top };
     private UserDto? _currentUser;
+    private Image? _backdrop;
+    private int _loadVersion;
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+    private FrostyTheme.StoreFonts Fonts => FrostyTheme.StoreText(DeviceDpi);
+    private MainForm? Shell => TopLevelControl as MainForm;
+    private bool Player => string.Equals(_currentUser?.RoleName, "Player", StringComparison.OrdinalIgnoreCase);
 
-    public ProfileForm(
-        IUserService userService,
-        ILibraryService libraryService,
-        IAchievementService achievementService)
+    public ProfileForm(IUserService userService, ILibraryService libraryService, IAchievementService achievementService)
     {
         _userService = userService;
         _libraryService = libraryService;
         _achievementService = achievementService;
-        InitializeComponents();
-        Load += async (s, e) => await LoadDataAsync();
-    }
-
-    private void InitializeComponents()
-    {
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-
+        AutoScaleMode = AutoScaleMode.None;
         Text = "Hồ sơ cá nhân";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1100, 640);
         MinimumSize = new Size(880, 480);
         Font = FrostyTheme.UiFont;
-        BackColor = FrostyTheme.Page;
 
-        var root = new Panel { Dock = DockStyle.Fill, BackColor = FrostyTheme.Page, Padding = new Padding(16) };
-        // T10 Bước 4: căn cột giữa theo ContentColumnWidth (trừ thanh cuộn dọc).
-        root.Resize += (_, _) =>
-        {
-            var available = Math.Max(280, root.ClientSize.Width - (SystemInformation.VerticalScrollBarWidth + 36));
-            var w = FrostyTheme.ContentColumnWidth(available);
-            root.Padding = new Padding(Math.Max(16, (root.ClientSize.Width - w) / 2), 16, 16, 16);
-        };
-
-        // ===== Trái: avatar + thông tin hiển thị + nút sửa =====
-        var left = new Panel
-        {
-            Dock = DockStyle.Left,
-            Width = 280,
-            BackColor = FrostyTheme.PanelSoft,
-            Padding = new Padding(16)
-        };
-
-        var avatarPanel = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 150,
-            BackColor = FrostyTheme.AccentDark
-        };
-        _lblAvatarLetter = new Label
-        {
-            Dock = DockStyle.Fill,
-            Text = "?",
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font("Segoe UI", 48F, FontStyle.Bold),
-            ForeColor = Color.White,
-            BackColor = FrostyTheme.AccentDark
-        };
-        avatarPanel.Controls.Add(_lblAvatarLetter);
-
-        _lblDisplayName = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 34,
-            Margin = new Padding(0, 12, 0, 0),
-            Text = "—",
-            Font = new Font("Segoe UI", 16F, FontStyle.Bold),
-            ForeColor = Color.White,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleCenter,
-            AutoEllipsis = true
-        };
-
-        _lblUsername = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 20,
-            Text = string.Empty,
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleCenter,
-            AutoEllipsis = true
-        };
-
-        _lblCountry = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 20,
-            Margin = new Padding(0, 6, 0, 0),
-            Text = string.Empty,
-            ForeColor = FrostyTheme.Text,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleCenter,
-            AutoEllipsis = true
-        };
-
-        _lblRole = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 20,
-            Text = string.Empty,
-            Font = FrostyTheme.HeaderFont,
-            ForeColor = FrostyTheme.Accent,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleCenter,
-            AutoEllipsis = true
-        };
-
-        _btnEdit = new FrostyButton(primary: true)
-        {
-            Text = "Sửa hồ sơ",
-            Dock = DockStyle.Top,
-            Height = 38,
-            Margin = new Padding(0, 16, 0, 0)
-        };
-        _btnEdit.Click += async (s, e) => await OpenEditDialogAsync();
-
-        _btnReload = new FrostyButton
-        {
-            Text = "Tải lại",
-            Dock = DockStyle.Top,
-            Height = 34,
-            Margin = new Padding(0, 8, 0, 0)
-        };
-        _btnReload.Click += async (s, e) => await LoadDataAsync();
-
-        // Dock.Top xếp ngược thứ tự thêm: thêm từ dưới lên trên.
-        left.Controls.Add(_btnReload);
-        left.Controls.Add(_btnEdit);
-        left.Controls.Add(_lblRole);
-        left.Controls.Add(_lblCountry);
-        left.Controls.Add(_lblUsername);
-        left.Controls.Add(_lblDisplayName);
-        left.Controls.Add(avatarPanel);
-
-        // ===== Phải: số liệu + thành tựu gần đây + chơi gần đây (cuộn, T11 Bước 2 đổi thứ tự) =====
-        var rightScroll = new DarkScrollPanel { Dock = DockStyle.Fill, BackColor = FrostyTheme.Page, Padding = new Padding(16, 0, 0, 0) };
-        var right = new Panel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowOnly,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent"
-        };
-
-        var lblStatsTitle = SectionHeader("THỐNG KÊ");
-        _lblStats = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 66,
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent",
-            Font = FrostyTheme.UiFont
-        };
-
-        var lblRecentTitle = SectionHeader("CHƠI GẦN ĐÂY");
-        _lblRecentEmpty = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 22,
-            Text = "Chưa chơi game nào gần đây.",
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent",
-            Visible = false
-        };
-        _recentFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowOnly,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent",
-            Margin = new Padding(0, 4, 0, 14)
-        };
-
-        var lblAchTitle = SectionHeader("THÀNH TỰU GẦN ĐÂY");
-        _lblAchEmpty = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 22,
-            Text = "Chưa có thành tích nào.",
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent",
-            Visible = false
-        };
-        _achFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowOnly,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent"
-        };
-
-        // Dock.Top xếp ngược thứ tự thêm: thêm từ dưới lên trên.
-        // T11 Bước 2: THÀNH TỰU GẦN ĐÂY nằm trên CHƠI GẦN ĐÂY.
-        right.Controls.Add(_recentFlow);
-        right.Controls.Add(_lblRecentEmpty);
-        right.Controls.Add(lblRecentTitle);
-        right.Controls.Add(_achFlow);
-        right.Controls.Add(_lblAchEmpty);
-        right.Controls.Add(lblAchTitle);
-        right.Controls.Add(_lblStats);
-        right.Controls.Add(lblStatsTitle);
-
-        rightScroll.Content.Controls.Add(right);
-        rightScroll.Content.Controls.Add(left);
-
-        root.Controls.Add(rightScroll);
-        Controls.Add(root);
-
+        _banner.Paint += DrawIdentity;
+        _btnEdit.Click += async (_, _) => await OpenEditDialogAsync();
+        _btnReload.Click += async (_, _) => await LoadDataAsync();
+        var actions = new Panel { Dock = DockStyle.Right, BackColor = Color.Transparent };
+        actions.Controls.AddRange([_btnReload, new Panel { Dock = DockStyle.Top, Height = Px(8), BackColor = Color.Transparent }, _btnEdit]);
+        _banner.Controls.Add(actions);
+        _body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
+        _body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+        _body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _body.Controls.Add(_activity, 0, 0);
+        _body.Controls.Add(_summary, 1, 0);
+        _scroll.Controls.AddRange([_body, _banner]);
+        Controls.Add(_scroll);
         FrostyTheme.ApplyAll(this);
+
+        void LayoutProfile()
+        {
+            int side = Math.Max(Px(18), (_scroll.ClientSize.Width - Px(1180)) / 2);
+            _scroll.Padding = new Padding(side, Px(22), side, Px(28));
+            _banner.Height = Px(190);
+            actions.Width = Px(204);
+            actions.Padding = new Padding(0, Px(53), Px(24), 0);
+            _btnEdit.Height = Px(40);
+            _btnReload.Height = Px(36);
+            _activity.Margin = new Padding(0, Px(16), Px(16), 0);
+            _summary.Margin = new Padding(0, Px(16), 0, 0);
+            _summary.Padding = new Padding(Px(14), Px(4), Px(14), Px(10));
+            _banner.Invalidate();
+        }
+        _scroll.ClientSizeChanged += (_, _) => LayoutProfile();
+        LayoutProfile();
+        Load += async (_, _) => await LoadDataAsync();
+        this.RegisterShortcut(Keys.F5, async () => await LoadDataAsync());
     }
 
-    private Label SectionHeader(string text) => new()
+    private void DrawIdentity(object? sender, PaintEventArgs e)
     {
-        Dock = DockStyle.Top,
-        Height = 26,
-        Margin = new Padding(0, 10, 0, 2),
-        Text = text,
-        Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
-        ForeColor = FrostyTheme.Text,
-        BackColor = Color.Transparent,
-        Tag = "frosty-transparent",
-        TextAlign = ContentAlignment.MiddleLeft
-    };
+        var area = _banner.ClientRectangle;
+        if (area.Width < 1 || area.Height < 1) return;
+        var g = e.Graphics;
+        if (_backdrop != null) FrostyTheme.DrawStoreImage(g, _backdrop, area);
+        using var tint = new LinearGradientBrush(area, FrostyTheme.Panel, FrostyTheme.DetailShade, 0f);
+        g.FillRectangle(tint, area);
+        if (_currentUser is not { } user) return;
+        string name = string.IsNullOrWhiteSpace(user.FullName) ? user.Username : user.FullName.Trim();
+        var avatar = new Rectangle(Px(23), Px(23), Px(144), Px(144));
+        using var border = new Pen(FrostyTheme.Accent, Px(2));
+        using var fill = new LinearGradientBrush(avatar, FrostyTheme.GradientSecondaryTop, FrostyTheme.DetailSide, 55f);
+        g.FillRectangle(fill, avatar);
+        g.DrawRectangle(border, avatar);
+        const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
+            TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+        string letter = name.Length > 0 ? StringInfo.GetNextTextElement(name).ToUpperInvariant() : "?";
+        TextRenderer.DrawText(g, letter, Fonts.Campaign, avatar, FrostyTheme.StoreWhite, flags | TextFormatFlags.HorizontalCenter);
+        int x = avatar.Right + Px(26), w = Math.Max(1, area.Width - x - Px(216));
+        void Line(string text, Font font, Color color, int y, int h) =>
+            TextRenderer.DrawText(g, text, font, new Rectangle(x, Px(y - 10), w, Px(h)), color, flags);
+        Line(name, Fonts.ProductTitle, FrostyTheme.StoreWhite, 31, 50);
+        Line($"@{user.Username}    ·    {(Player ? "Người chơi" : user.RoleName)}", Fonts.Section, FrostyTheme.Accent, 84, 28);
+        Line(string.IsNullOrWhiteSpace(user.Country) ? "Chưa có quốc gia" : user.Country, Fonts.Body, FrostyTheme.Text, 118, 25);
+        if (user.CreatedAt != default)
+            Line($"Thành viên từ {user.CreatedAt.ToLocalTime():dd/MM/yyyy}", Fonts.Body, FrostyTheme.Text, 147, 26);
+    }
 
     private async Task LoadDataAsync()
     {
+        int version = ++_loadVersion;
+        bool Stale() => IsDisposed || Disposing || version != _loadVersion;
         await this.RunSafeAsync(async () =>
         {
-            var profile = await _userService.GetMyProfileAsync();
-            _currentUser = profile;
+            var user = await _userService.GetMyProfileAsync();
+            if (Stale()) return;
+            _currentUser = user;
+            _banner.AccessibleName = $"{user.FullName} @{user.Username} · {user.RoleName} · {user.Country}";
+            _banner.Invalidate();
+            IReadOnlyList<LibraryItemDto>? library = null;
+            IReadOnlyList<PlayerAchievementDto>? achievements = null;
+            try { library = await _libraryService.GetMyLibraryAsync(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            if (Stale()) return;
+            try { achievements = await _achievementService.GetMyAchievementsAsync(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            if (Stale()) return;
+            RenderActivity(library, achievements);
 
-            var displayName = string.IsNullOrWhiteSpace(profile.FullName) ? profile.Username : profile.FullName;
-            _lblDisplayName.Text = displayName;
-            _lblUsername.Text = $"@{profile.Username}";
-            _lblCountry.Text = string.IsNullOrWhiteSpace(profile.Country) ? "Chưa có quốc gia" : profile.Country;
-            _lblRole.Text = profile.RoleName;
-            _lblAvatarLetter.Text = displayName[..1].ToUpperInvariant();
-
-            List<LibraryItemDto> library;
-            List<PlayerAchievementDto> achievements;
-            try
-            {
-                library = (await _libraryService.GetMyLibraryAsync()).ToList();
-                achievements = (await _achievementService.GetMyAchievementsAsync()).ToList();
-            }
-            catch
-            {
-                library = new List<LibraryItemDto>();
-                achievements = new List<PlayerAchievementDto>();
-            }
-
-            _lblStats.Text =
-                $"Số game đã sở hữu: {library.Count}\n" +
-                $"Tổng thời gian chơi: {FrostyTheme.FormatPlaytime(library.Sum(g => g.TotalPlayMinutes))}\n" +
-                $"Số thành tích đã đạt: {achievements.Count}";
-
-            BuildRecent(library);
-            BuildRecentAchievements(achievements);
+            var art = library?.OrderByDescending(g => g.TotalPlayMinutes)
+                .Select(g => SteamGameCard.ResolveImagePath(g.CoverImagePath)).OfType<string>()
+                .Select(path => Path.Combine(Path.GetDirectoryName(path) ?? "", "library_hero.jpg")).FirstOrDefault(File.Exists);
+            var image = await _cache.GetCopyAsync(art);
+            if (Stale()) { image?.Dispose(); return; }
+            _backdrop?.Dispose();
+            _backdrop = image;
+            _banner.Invalidate(true);
         });
     }
 
-    private void BuildRecent(List<LibraryItemDto> library)
+    private Label Caption(string text, Font font, Color color, int height) => new()
     {
-        foreach (Control c in _recentFlow.Controls)
-            c.Dispose();
-        _recentFlow.Controls.Clear();
+        Text = text, ForeColor = color, Font = font, AutoEllipsis = true,
+        Dock = DockStyle.Top, Height = Px(height), BackColor = Color.Transparent,
+        TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false
+    };
 
-        var recent = library
-            .Where(g => g.LastPlayedAt.HasValue || g.TotalPlayMinutes > 0)
-            .OrderByDescending(g => g.LastPlayedAt ?? DateTime.MinValue)
-            .ThenByDescending(g => g.TotalPlayMinutes)
-            .Take(4)
-            .ToList();
-
-        _lblRecentEmpty.Visible = recent.Count == 0;
-        _recentFlow.Visible = recent.Count > 0;
-        foreach (var item in recent)
-            _recentFlow.Controls.Add(BuildMiniCard(item));
-    }
-
-    private Panel BuildMiniCard(LibraryItemDto item)
+    // Dock.Top xếp theo thứ tự ngược. Đặt chiều cao tường minh để các dòng không co về 0 khi nhúng form.
+    private static int Populate(Panel panel, List<Control> rows)
     {
-        var card = new Panel
+        panel.SuspendLayout();
+        try
         {
-            Size = new Size(120, 196),
-            Margin = new Padding(0, 0, 12, 12),
-            BackColor = FrostyTheme.Panel
-        };
-
-        var pic = new PictureBox
-        {
-            Dock = DockStyle.Top,
-            Height = 160,
-            SizeMode = PictureBoxSizeMode.Normal,
-            BackColor = FrostyTheme.PanelSoft,
-            Tag = item.GameTitle
-        };
-        pic.Paint += MiniCover_Paint;
-
-        var title = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 20,
-            Padding = new Padding(6, 2, 6, 0),
-            Font = FrostyTheme.UiFont,
-            ForeColor = FrostyTheme.Text,
-            BackColor = FrostyTheme.Panel,
-            Text = item.GameTitle,
-            AutoEllipsis = true
-        };
-
-        var sub = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 16,
-            Padding = new Padding(6, 0, 6, 0),
-            Font = new Font("Segoe UI", 8.5F),
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = FrostyTheme.Panel,
-            Text = FrostyTheme.FormatPlaytime(item.TotalPlayMinutes),
-            AutoEllipsis = true
-        };
-
-        card.Controls.Add(sub);
-        card.Controls.Add(title);
-        card.Controls.Add(pic);
-
-        _ = LoadMiniCoverAsync(pic, item.CoverImagePath);
-        return card;
-    }
-
-    private async Task LoadMiniCoverAsync(PictureBox target, string? coverImagePath)
-    {
-        if (string.IsNullOrWhiteSpace(coverImagePath))
-        {
-            target.Image?.Dispose();
-            target.Image = null;
-            return;
+            while (panel.Controls.Count > 0) panel.Controls[^1].Dispose();
+            for (int i = rows.Count - 1; i >= 0; i--) panel.Controls.Add(rows[i]);
+            return panel.Padding.Vertical + rows.Sum(row => row.Height);
         }
-        var variant = VariantWebPath(coverImagePath, "library_600x900.jpg");
-        if (variant is not null && SteamGameCard.ResolveImagePath(variant) is not null)
+        finally { panel.ResumeLayout(true); }
+    }
+
+    private void RenderActivity(IReadOnlyList<LibraryItemDto>? library, IReadOnlyList<PlayerAchievementDto>? achievements)
+    {
+        List<Control> recent = [Caption("Hoạt động gần đây", Fonts.Price, FrostyTheme.StoreWhite, 48)];
+        foreach (var item in (library ?? []).Where(g => g.LastPlayedAt.HasValue || g.TotalPlayMinutes > 0)
+            .OrderByDescending(g => g.LastPlayedAt).ThenByDescending(g => g.TotalPlayMinutes).Take(4))
         {
-            await _cache.LoadIntoAsync(target, variant);
-            return;
+            recent.Add(RecentGame(item));
+            recent.Add(new Panel { Dock = DockStyle.Top, Height = Px(10), BackColor = _activity.BackColor });
         }
-        await _cache.LoadIntoAsync(target, coverImagePath);
-    }
+        if (recent.Count == 1)
+            recent.Add(Caption(library == null ? "Không tải được thư viện. Hãy thử tải lại." : "Chưa có hoạt động chơi game.",
+                Fonts.Body, FrostyTheme.TextMuted, 40));
 
-    private static string? VariantWebPath(string coverImagePath, string variantFile)
-    {
-        var idx = coverImagePath.LastIndexOf('/');
-        if (idx < 0) idx = coverImagePath.LastIndexOf('\\');
-        return idx >= 0 ? coverImagePath[..(idx + 1)] + variantFile : variantFile;
-    }
-
-    private void MiniCover_Paint(object? sender, PaintEventArgs e)
-    {
-        var pic = (PictureBox)sender!;
-        if (pic.Image is not null)
+        List<Control> summary = [Caption("Thống kê", Fonts.Price, FrostyTheme.StoreWhite, 44)];
+        void Stat(string title, string value)
         {
-            var img = pic.Image;
-            var bounds = pic.ClientRectangle;
-            if (img.Width > 0 && img.Height > 0 && bounds.Width > 0 && bounds.Height > 0)
+            var row = new Panel { Dock = DockStyle.Top, Height = Px(32) };
+            var label = Caption(title, Fonts.Body, FrostyTheme.Text, 32);
+            label.Dock = DockStyle.Fill;
+            var number = Caption(value, Fonts.Section, FrostyTheme.Accent, 32);
+            number.Dock = DockStyle.Right;
+            number.Width = Math.Max(Px(86), number.PreferredWidth + Px(6));
+            number.TextAlign = ContentAlignment.MiddleRight;
+            row.Controls.AddRange([label, number]);
+            summary.Add(row);
+        }
+        Stat("Trò chơi sở hữu", library?.Count.ToString("N0") ?? "—");
+        Stat("Thời gian chơi", library == null ? "—" : FrostyTheme.FormatPlaytime(library.Sum(g => g.TotalPlayMinutes)));
+        Stat("Thành tựu", achievements?.Count.ToString("N0") ?? "—");
+        summary.Add(Caption("Thành tựu gần đây", Fonts.Section, FrostyTheme.StoreWhite, 43));
+        foreach (var a in (achievements ?? []).OrderByDescending(a => a.UnlockedAt).Take(6))
+        {
+            var row = new BufferedPanel
             {
-                var scale = Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height);
-                var w = (int)(img.Width * scale);
-                var h = (int)(img.Height * scale);
-                var x = (bounds.Width - w) / 2;
-                var y = (bounds.Height - h) / 2;
-                System.Drawing.Drawing2D.InterpolationMode old = e.Graphics.InterpolationMode;
-                e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(img, x, y, w, h);
-                e.Graphics.InterpolationMode = old;
+                Dock = DockStyle.Top, Height = Px(84), Padding = new Padding(Px(10), Px(5), Px(8), Px(3)),
+                BackColor = FrostyTheme.Panel
+            };
+            var name = Caption(a.Name, Fonts.Nav, FrostyTheme.StoreWhite, 23);
+            var game = Caption($"{a.GameTitle}   ·   {a.UnlockedAt.ToLocalTime():dd/MM/yyyy}", Fonts.Caption, FrostyTheme.Accent, 21);
+            var desc = Caption(a.Description ?? "", Fonts.Caption, FrostyTheme.Text, 34);
+            desc.TextAlign = ContentAlignment.TopLeft;
+            row.Controls.AddRange([desc, game, name]);
+            summary.Add(row);
+            summary.Add(new Panel { Dock = DockStyle.Top, Height = Px(6), BackColor = _summary.BackColor });
+        }
+        if (achievements is not { Count: > 0 })
+            summary.Add(Caption(achievements == null ? "Không tải được thành tựu." : "Chưa mở khóa thành tựu nào.",
+                Fonts.Body, FrostyTheme.TextMuted, 42));
+        if (Player && Shell != null)
+        {
+            var all = new FrostyButton { Dock = DockStyle.Top, Height = Px(36), Text = "Xem tất cả thành tựu" };
+            all.Click += (_, _) => Shell?.OpenAchievementsPage();
+            summary.Add(all);
+        }
+        _body.Height = Math.Max(Populate(_activity, recent), Populate(_summary, summary)) + Px(16);
+    }
+
+    private Control RecentGame(LibraryItemDto item)
+    {
+        var row = new BufferedPanel { Dock = DockStyle.Top, Height = Px(110), BackColor = FrostyTheme.PanelSoft };
+        var cover = new PictureBox { Dock = DockStyle.Left, Width = Px(205), BackColor = FrostyTheme.StorePrice };
+        cover.Paint += (_, e) =>
+        {
+            if (cover.Image is { } image) FrostyTheme.DrawStoreImage(e.Graphics, image, cover.ClientRectangle);
+            else GeneratedCover.Draw(e.Graphics, cover.ClientRectangle, item.GameTitle);
+        };
+        cover.Disposed += (_, _) => cover.Image?.Dispose();
+        _ = _cache.LoadIntoAsync(cover, item.CoverImagePath);
+        var details = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Px(16), Px(11), Px(12), 0) };
+        var title = Caption(item.GameTitle, Fonts.ProductMenu, FrostyTheme.StoreWhite, 31);
+        var hours = Caption("Đã chơi " + FrostyTheme.FormatPlaytime(item.TotalPlayMinutes), Fonts.Body, FrostyTheme.Accent, 27);
+        var last = Caption(item.LastPlayedAt is DateTime time ? $"Lần chơi cuối    {time.ToLocalTime():dd/MM/yyyy}" : "",
+            Fonts.Caption, FrostyTheme.TextMuted, 25);
+        details.Controls.AddRange([last, hours, title]);
+        row.Controls.AddRange([details, cover]);
+        if (Player && Shell != null)
+        {
+            var open = new Button
+            {
+                Dock = DockStyle.Right, Width = Px(52), Text = "›", Font = Fonts.Title,
+                FlatStyle = FlatStyle.Flat, ForeColor = FrostyTheme.Accent, AccessibleName = $"Mở {item.GameTitle} trong thư viện"
+            };
+            open.FlatAppearance.BorderSize = 0;
+            open.FlatAppearance.MouseOverBackColor = FrostyTheme.AccentDark;
+            row.Controls.Add(open);
+            foreach (var part in new Control[] { row, open, details, title, hours, last, cover })
+            {
+                part.Cursor = Cursors.Hand;
+                part.Click += (_, _) => Shell?.OpenLibraryPage(item.GameId);
+                part.MouseEnter += (_, _) => row.BackColor = FrostyTheme.Border;
+                part.MouseLeave += (_, _) => row.BackColor = FrostyTheme.PanelSoft;
             }
-            return;
         }
-
-        GeneratedCover.Draw(e.Graphics, pic.ClientRectangle, pic.Tag as string);
-    }
-
-    private void BuildRecentAchievements(List<PlayerAchievementDto> achievements)
-    {
-        foreach (Control c in _achFlow.Controls)
-            c.Dispose();
-        _achFlow.Controls.Clear();
-
-        var recent = achievements
-            .OrderByDescending(a => a.UnlockedAt)
-            .Take(6)
-            .ToList();
-
-        _lblAchEmpty.Visible = recent.Count == 0;
-        _achFlow.Visible = recent.Count > 0;
-        foreach (var a in recent)
-        {
-            var row = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 44,
-                Margin = new Padding(0, 0, 0, 4),
-                BackColor = FrostyTheme.Panel,
-                Padding = new Padding(10, 4, 10, 4)
-            };
-            var lblName = new Label
-            {
-                Dock = DockStyle.Top,
-                Height = 18,
-                AutoEllipsis = true,
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-                ForeColor = FrostyTheme.Text,
-                BackColor = FrostyTheme.Panel,
-                Text = a.Name
-            };
-            var lblSub = new Label
-            {
-                Dock = DockStyle.Top,
-                Height = 16,
-                AutoEllipsis = true,
-                Font = new Font("Segoe UI", 8.5F),
-                ForeColor = FrostyTheme.TextMuted,
-                BackColor = FrostyTheme.Panel,
-                Text = $"{a.GameTitle} · {a.UnlockedAt.ToLocalTime():dd/MM/yyyy}" +
-                       (string.IsNullOrWhiteSpace(a.Description) ? string.Empty : $" · {a.Description}")
-            };
-            row.Controls.Add(lblSub);
-            row.Controls.Add(lblName);
-            _achFlow.Controls.Add(row);
-        }
+        return row;
     }
 
     private async Task OpenEditDialogAsync()
@@ -480,7 +261,7 @@ public class ProfileForm : Form
         if (_currentUser is null)
         {
             await LoadDataAsync();
-            if (_currentUser is null) return;
+            if (IsDisposed || _currentUser is null) return;
         }
 
         using var dialog = new EditProfileDialog(_currentUser!);
@@ -490,6 +271,7 @@ public class ProfileForm : Form
         await this.RunSafeAsync(async () =>
         {
             var result = await _userService.UpdateProfileAsync(dto);
+            if (IsDisposed || Disposing) return;
             if (!result.IsSuccess)
             {
                 MessageBox.Show(result.ErrorMessage ?? "Cập nhật thất bại.", "Hồ sơ",
@@ -507,7 +289,8 @@ public class ProfileForm : Form
     {
         if (disposing)
         {
-            _cache?.Dispose();
+            _backdrop?.Dispose();
+            _cache.Dispose();
         }
         base.Dispose(disposing);
     }

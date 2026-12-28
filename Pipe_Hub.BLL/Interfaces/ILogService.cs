@@ -23,7 +23,7 @@ public interface ILogService
     /// <summary>
     /// Lấy log của 1 user.
     /// </summary>
-    Task<List<LogEntryDto>> GetByUserAsync(int userId, int count = 50);
+    Task<List<LogEntryDto>> GetByUserAsync(int userId, int count = 50, string? actionPrefix = null);
 
     /// <summary>Lấy log theo bộ lọc (ngày, hành động, user).</summary>
     Task<IReadOnlyList<LogEntryDto>> GetLogsByFilterAsync(

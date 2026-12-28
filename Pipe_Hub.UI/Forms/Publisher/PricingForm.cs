@@ -27,6 +27,9 @@ public class PricingForm : BaseCrudForm
         _btnAdd.Visible = false;
         _btnDelete.Visible = false;
 
+        _grid.SelectionChanged += (_, _) => _btnEdit.Enabled = GetSelectedGame() is { Status: not "Pending" };
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "game", "Tìm game",
+            "Không tìm thấy game phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 
@@ -45,6 +48,7 @@ public class PricingForm : BaseCrudForm
             return;
         }
 
+        if (selected.Status == "Pending") return;
         using var dialog = new PricingEditForm(_gameService, selected);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
@@ -69,9 +73,9 @@ public class PricingForm : BaseCrudForm
             }
 
             var games = await _gameService.GetByPublisherAsync(publisherId);
+            if (IsDisposed) return;
             _allGames = games.ToList();
-            BindToGrid(_allGames);
-            SetCountLabel(_allGames.Count);
+            OnSearchChanged(_txtSearch.Text);
         });
     }
 
@@ -166,9 +170,9 @@ public class PricingForm : BaseCrudForm
                 game.Title,
                 game.Price,
                 (object?)game.SalePrice ?? DBNull.Value,
-                (object?)game.SaleStartAt ?? DBNull.Value,
-                (object?)game.SaleEndAt ?? DBNull.Value,
-                game.Status);
+                (object?)game.SaleStartAt?.ToLocalTime() ?? DBNull.Value,
+                (object?)game.SaleEndAt?.ToLocalTime() ?? DBNull.Value,
+                GameManagementForm.Status(game));
         }
     }
 

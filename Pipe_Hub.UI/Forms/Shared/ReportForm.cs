@@ -1,425 +1,274 @@
-using System.Drawing.Printing;
-using System.Text;
+using LiveChartsCore;
+using LiveChartsCore.Measure;
+using LiveChartsCore.SkiaSharpView;
+using LiveChartsCore.SkiaSharpView.Painting;
+using LiveChartsCore.SkiaSharpView.WinForms;
 using Pipe_Hub.BLL.DTOs;
+using Pipe_Hub.BLL.Security;
 using Pipe_Hub.BLL.Interfaces;
-using Pipe_Hub.BLL.Reports; // namespace chứa ExcelReportBuilder/PdfReportBuilder
+using Pipe_Hub.BLL.Reports;
 using Pipe_Hub.DAL.AdoNet;
 using Pipe_Hub.UI.Helpers;
+using SkiaSharp;
 
 namespace Pipe_Hub.UI.Forms.Shared;
 
-public class ReportForm : Form
+/// <summary>
+/// Báo cáo tổng hợp (gộp Tổng quan + Báo cáo doanh thu): KPI + biểu đồ doanh thu theo tháng
+/// (bán game + bán vật phẩm trong game) + CCU 7 ngày + bảng giao dịch chi tiết lọc/xuất Excel/PDF
+/// + đối chiếu EF/ADO.NET. Biểu đồ "Số game theo thể loại" nằm riêng ở Quản lý game.
+/// </summary>
+public class ReportForm : RevenueReportForm
 {
     private readonly IReportService _reportService;
-    private readonly ExcelReportBuilder _excelBuilder;
-    private readonly PdfReportBuilder _pdfBuilder;
+    private readonly IInGameItemService _itemService;
     private readonly IRevenueAdoRepository _adoRepo;
+    private CartesianChart _chartRevenue = null!;
+    private CartesianChart _chartCcu = null!;
+    private Label _kpiGame = null!;
+    private Label _kpiItem = null!;
+    private Label _kpiTotal = null!;
+    private Label _kpiCcu = null!;
+    private static SKColor Ink(Color color) => new((uint)color.ToArgb());
+    private readonly bool _forPublisher;
+    private bool _headerBound;
+    private bool _headerRecreated;
 
-    private DateTimePicker _dtpFrom = null!;
-    private DateTimePicker _dtpTo = null!;
-    private NumericUpDown _nudMinAmount = null!;
-    private NumericUpDown _nudMaxAmount = null!;
-    private Button _btnSearch = null!;
-    private DataGridView _grid = null!;
-    private Button _btnExportExcel = null!;
-    private Button _btnExportPdf = null!;
-    private Button _btnPrintPreview = null!;
-    private Button _btnCompare = null!;
-    private ProgressBar _progressBar = null!;
-    private StatusStrip _statusStrip = null!;
-    private ToolStripStatusLabel _lblStatus = null!;
-
-    private List<OrderDto> _currentData = new();
-
-    public ReportForm(
-        IReportService reportService,
-        ExcelReportBuilder excelBuilder,
-        PdfReportBuilder pdfBuilder,
-        IRevenueAdoRepository adoRepo)
+    public ReportForm(IReportService reportService, ExcelReportBuilder excelBuilder,
+        PdfReportBuilder pdfBuilder, IRevenueAdoRepository adoRepo, IInGameItemService itemService, CurrentUserContext user)
+        : base(user.IsAdmin ? "Tổng quan và doanh thu" : "Doanh thu của tôi", user.HasPublisherAccess, excelBuilder, pdfBuilder)
     {
+        _forPublisher = user.HasPublisherAccess;
         _reportService = reportService;
-        _excelBuilder = excelBuilder;
-        _pdfBuilder = pdfBuilder;
+        _itemService = itemService;
         _adoRepo = adoRepo;
-        InitializeComponents();
-        FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
+        BuildHeader();
     }
 
-    private void InitializeComponents()
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+
+    private void BuildHeader()
     {
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "Báo cáo doanh thu chi tiết";
-        ClientSize = new Size(1000, 600);
-        StartPosition = FormStartPosition.CenterParent;
-        Font = new Font("Segoe UI", 9F);
+        HeaderHost.Visible = true;
+        HeaderHost.Height = Px(300);
+        HeaderHost.Padding = new Padding(8, 6, 8, 6);
+        HeaderHost.BackColor = FrostyTheme.Panel;
 
-        // ===== Top Filter Panel =====
-        var pnlFilter = new Panel { Dock = DockStyle.Top, Height = 80, Padding = new Padding(10) };
-
-        pnlFilter.Controls.Add(new Label { Text = "Từ ngày:", Location = new Point(10, 15), Size = new Size(60, 25) });
-        _dtpFrom = new DateTimePicker
+        var kpis = new TableLayoutPanel
         {
-            Location = new Point(75, 12),
-            Size = new Size(120, 25),
-            Format = DateTimePickerFormat.Short,
-            Value = DateTime.Today.AddMonths(-1)
+            Dock = DockStyle.Top, Height = Px(82), ColumnCount = 4, RowCount = 1,
+            Padding = new Padding(0, 0, 0, 6), BackColor = FrostyTheme.Panel
         };
-        pnlFilter.Controls.Add(_dtpFrom);
+        for (var i = 0; i < 4; i++) kpis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        kpis.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _kpiGame = AddKpi(kpis, "Doanh thu bán game", FrostyTheme.Accent);
+        _kpiItem = AddKpi(kpis, "Doanh thu vật phẩm", FrostyTheme.Lime);
+        _kpiTotal = AddKpi(kpis, "Tổng doanh thu", FrostyTheme.StoreWhite);
+        _kpiCcu = AddKpi(kpis, "Đỉnh CCU 7 ngày", FrostyTheme.StoreWhite);
 
-        pnlFilter.Controls.Add(new Label { Text = "Đến ngày:", Location = new Point(210, 15), Size = new Size(65, 25) });
-        _dtpTo = new DateTimePicker
+        var charts = new TableLayoutPanel
         {
-            Location = new Point(280, 12),
-            Size = new Size(120, 25),
-            Format = DateTimePickerFormat.Short,
-            Value = DateTime.Today
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = FrostyTheme.Panel
         };
-        pnlFilter.Controls.Add(_dtpTo);
+        charts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        charts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        charts.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        pnlFilter.Controls.Add(new Label { Text = "Giá từ:", Location = new Point(415, 15), Size = new Size(50, 25) });
-        _nudMinAmount = new NumericUpDown
+        var pnlRevenue = ChartPanel("Doanh thu · 12 tháng có giao dịch gần nhất");
+        var legend = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(22), WrapContents = false };
+        foreach (var (label, color) in new[] { ("●  Game", FrostyTheme.Accent), ("●  Vật phẩm", FrostyTheme.Lime) })
+            legend.Controls.Add(new Label { Text = label, AutoSize = true, Font = FrostyTheme.UiFont, ForeColor = color });
+        pnlRevenue.Controls.Add(legend);
+        _chartRevenue = NewRevenueChart();
+        pnlRevenue.Controls.Add(_chartRevenue);
+        _chartRevenue.BringToFront();
+        var pnlCcu = ChartPanel("Đỉnh người chơi đồng thời · 7 ngày");
+        _chartCcu = NewCcuChart();
+        pnlCcu.Controls.Add(_chartCcu);
+        _chartCcu.BringToFront();
+        charts.Controls.Add(pnlRevenue, 0, 0);
+        charts.Controls.Add(pnlCcu, 1, 0);
+
+        HeaderHost.Controls.AddRange([charts, kpis]);
+        void FitHeader()
         {
-            Location = new Point(465, 12),
-            Size = new Size(100, 25),
-            Maximum = 1_000_000_000,
-            ThousandsSeparator = true
-        };
-        pnlFilter.Controls.Add(_nudMinAmount);
-
-        pnlFilter.Controls.Add(new Label { Text = "Đến:", Location = new Point(575, 15), Size = new Size(40, 25) });
-        _nudMaxAmount = new NumericUpDown
-        {
-            Location = new Point(615, 12),
-            Size = new Size(100, 25),
-            Maximum = 1_000_000_000,
-            ThousandsSeparator = true
-        };
-        pnlFilter.Controls.Add(_nudMaxAmount);
-
-        _btnSearch = new Button
-        {
-            Text = "Tìm kiếm",
-            Location = new Point(730, 10),
-            Size = new Size(100, 30),
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _btnSearch.Click += async (s, e) => await LoadDataAsync();
-        pnlFilter.Controls.Add(_btnSearch);
-
-        // ===== Center Grid =====
-        _grid = new DataGridView
-        {
-            Dock = DockStyle.Fill,
-            AllowUserToAddRows = false,
-            AllowUserToDeleteRows = false,
-            ReadOnly = true,
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-            RowHeadersVisible = false,
-            BackgroundColor = Color.White
-        };
-        SetupGridColumns();
-
-        // ===== Bottom Action Panel =====
-        var pnlActions = new Panel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(10) };
-
-        _btnExportExcel = new Button
-        {
-            Text = "Xuất Excel",
-            Location = new Point(10, 10),
-            Size = new Size(120, 30),
-            BackColor = Color.FromArgb(40, 167, 69),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _btnExportExcel.Click += async (s, e) => await ExportExcelAsync();
-
-        _btnExportPdf = new Button
-        {
-            Text = "Xuất PDF",
-            Location = new Point(140, 10),
-            Size = new Size(120, 30),
-            BackColor = Color.FromArgb(220, 53, 69),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _btnExportPdf.Click += async (s, e) => await ExportPdfAsync();
-
-        _btnPrintPreview = new Button
-        {
-            Text = "In / Print Preview",
-            Location = new Point(270, 10),
-            Size = new Size(140, 30)
-        };
-        _btnPrintPreview.Click += (s, e) => PrintPreview();
-
-        _btnCompare = new Button
-        {
-            Text = "Đối chiếu EF vs ADO",
-            Location = new Point(420, 10),
-            Size = new Size(160, 30),
-            BackColor = Color.FromArgb(255, 193, 7),
-            ForeColor = Color.Black
-        };
-        _btnCompare.Click += BtnCompare_Click;
-
-        // T12: ProgressBar cho tác vụ xuất báo cáo chạy nền (Ch.5) — builder báo % qua IProgress<int>.
-        _progressBar = new ProgressBar
-        {
-            Location = new Point(600, 14),
-            Size = new Size(260, 22),
-            Minimum = 0,
-            Maximum = 100,
-            Value = 0,
-            Visible = false
-        };
-
-        pnlActions.Controls.Add(_btnExportExcel);
-        pnlActions.Controls.Add(_btnExportPdf);
-        pnlActions.Controls.Add(_btnPrintPreview);
-        pnlActions.Controls.Add(_btnCompare);
-        pnlActions.Controls.Add(_progressBar);
-
-        // ===== StatusStrip =====
-        // T14 mục 1: chỉ giữ StatusStrip của MainForm.
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
-        _lblStatus = new ToolStripStatusLabel("Sẵn sàng") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-        _statusStrip.Items.Add(_lblStatus);
-
-        Controls.Add(_grid);
-        Controls.Add(pnlActions);
-        Controls.Add(pnlFilter);
-        Controls.Add(_statusStrip);
-
-        Load += async (s, e) => await LoadDataAsync();
+            var height = Math.Clamp(ClientSize.Height - Px(398), Px(82), Px(320));
+            charts.Visible = height >= Px(220);
+            HeaderHost.Height = height >= Px(220) ? height : kpis.Height + HeaderHost.Padding.Vertical;
+        }
+        ClientSizeChanged += (_, _) => FitHeader();
+        Load += (_, _) => FitHeader();
+        Load += (_, _) => BeginInvoke((Action)RecreateHeaderChartsOnce);
     }
 
-    private void SetupGridColumns()
+    private Label AddKpi(TableLayoutPanel host, string caption, Color color)
     {
-        _grid.AutoGenerateColumns = false;
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mã đơn", DataPropertyName = "OrderCode", FillWeight = 15 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Ngày tạo", DataPropertyName = "CreatedAt", FillWeight = 20, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd/MM/yyyy HH:mm" } });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Khách hàng", DataPropertyName = "Username", FillWeight = 20 });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tổng tiền", DataPropertyName = "TotalAmount", FillWeight = 20, DefaultCellStyle = new DataGridViewCellStyle { Format = "N0", Alignment = DataGridViewContentAlignment.MiddleRight } });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Trạng thái", DataPropertyName = "Status", FillWeight = 15 });
-    }
-
-    private async Task LoadDataAsync()
-    {
-        await this.RunSafeAsync(async () =>
+        var card = new Panel
         {
-            _btnSearch.Enabled = false;
-            _lblStatus.Text = "Đang tải...";
-            try
-            {
-                var filter = new RevenueFilterDto
-                {
-                    FromDate = _dtpFrom.Value.Date.ToUniversalTime(),
-                    ToDate = _dtpTo.Value.Date.AddDays(1).AddTicks(-1).ToUniversalTime(), // Hết ngày (Local → UTC)
-                    MinAmount = _nudMinAmount.Value > 0 ? _nudMinAmount.Value : null,
-                    MaxAmount = _nudMaxAmount.Value > 0 ? _nudMaxAmount.Value : null
-                };
-
-                var data = await _reportService.GetRevenueDetailsAsync(filter);
-                _currentData = data.ToList();
-
-                // Grid hiển thị giờ Local thay vì UTC
-                var displayData = _currentData
-                    .Select(o => o with { CreatedAt = o.CreatedAt.ToLocalTime() })
-                    .ToList();
-                _grid.DataSource = new SortableBindingList<OrderDto>(displayData);
-                _lblStatus.Text = $"Tìm thấy {_currentData.Count} đơn hàng.";
-            }
-            finally
-            {
-                _btnSearch.Enabled = true;
-            }
-        });
-    }
-
-    private async Task ExportExcelAsync()
-    {
-        if (_currentData.Count == 0) { MessageBox.Show("Không có dữ liệu để xuất."); return; }
-
-        using var sfd = new SaveFileDialog { Filter = "Excel Files|*.xlsx", FileName = $"BaoCaoDoanhThu_{DateTime.Now:yyyyMMdd}.xlsx" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
-
-        await this.RunSafeAsync(async () =>
-        {
-            _lblStatus.Text = "Đang xuất Excel...";
-            _progressBar.Visible = true;
-            _progressBar.Value = 0;
-            _btnExportExcel.Enabled = false;
-            try
-            {
-                var progress = new Progress<int>(v =>
-                {
-                    if (!IsDisposed) _progressBar.Value = Math.Clamp(v, 0, 100);
-                });
-                await _excelBuilder.BuildAsync(_currentData, sfd.FileName, "Báo cáo doanh thu chi tiết", progress);
-                _progressBar.Value = 100;
-                _lblStatus.Text = "Xuất Excel thành công.";
-                MessageBox.Show("Xuất file Excel thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            finally
-            {
-                _btnExportExcel.Enabled = true;
-                _progressBar.Visible = false;
-                _progressBar.Value = 0;
-            }
-        });
-    }
-
-    private async Task ExportPdfAsync()
-    {
-        if (_currentData.Count == 0) { MessageBox.Show("Không có dữ liệu để xuất."); return; }
-
-        using var sfd = new SaveFileDialog { Filter = "PDF Files|*.pdf", FileName = $"BaoCaoDoanhThu_{DateTime.Now:yyyyMMdd}.pdf" };
-        if (sfd.ShowDialog() != DialogResult.OK) return;
-
-        await this.RunSafeAsync(async () =>
-        {
-            _lblStatus.Text = "Đang xuất PDF...";
-            _progressBar.Visible = true;
-            _progressBar.Value = 0;
-            _btnExportPdf.Enabled = false;
-            try
-            {
-                var progress = new Progress<int>(v =>
-                {
-                    if (!IsDisposed) _progressBar.Value = Math.Clamp(v, 0, 100);
-                });
-                await _pdfBuilder.BuildAsync(_currentData, sfd.FileName, "Báo cáo doanh thu chi tiết", progress);
-                _progressBar.Value = 100;
-                _lblStatus.Text = "Xuất PDF thành công.";
-                MessageBox.Show("Xuất file PDF thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            finally
-            {
-                _btnExportPdf.Enabled = true;
-                _progressBar.Visible = false;
-                _progressBar.Value = 0;
-            }
-        });
-    }
-
-    private async void BtnCompare_Click(object? sender, EventArgs e)
-    {
-        await this.RunSafeAsync(async () =>
-        {
-            // 1. Lấy dữ liệu từ EF (qua IReportService)
-            var efData = await _reportService.GetRevenueByMonthAsync(12);
-
-            // 2. Lấy dữ liệu từ ADO (qua IRevenueAdoRepository)
-            var adoData = await _adoRepo.GetRevenueByMonthAsync(12);
-            adoData.Reverse(); // ADO trả về DESC, đảo lại để so sánh với EF (ASC)
-
-            // 3. So sánh
-            var sb = new StringBuilder();
-            sb.AppendLine("KẾT QUẢ ĐỐI CHIẾU EF CORE vs ADO.NET");
-            sb.AppendLine("=====================================");
-            sb.AppendLine();
-
-            if (efData.Count != adoData.Count)
-            {
-                sb.AppendLine($"[!] SỐ THÁNG KHÁC NHAU: EF = {efData.Count}, ADO = {adoData.Count}");
-            }
-            else
-            {
-                bool isMatch = true;
-                for (int i = 0; i < efData.Count; i++)
-                {
-                    var ef = efData[i];
-                    var ado = adoData[i];
-                    if (ef.Year != ado.Year || ef.Month != ado.Month || ef.TotalRevenue != ado.TotalRevenue)
-                    {
-                        isMatch = false;
-                        sb.AppendLine($"[X] Lệch tại {ef.Label}: EF = {ef.TotalRevenue:N0}, ADO = {ado.TotalRevenue:N0}");
-                    }
-                }
-
-                if (isMatch)
-                {
-                    sb.AppendLine($"[OK] HOÀN TOÀN KHỚP ({efData.Count} tháng)");
-                    sb.AppendLine($"  - Tổng EF: {efData.Sum(x => x.TotalRevenue):N0}");
-                    sb.AppendLine($"  - Tổng ADO: {adoData.Sum(x => x.TotalRevenue):N0}");
-                }
-            }
-
-            MessageBox.Show(sb.ToString(), "Đối chiếu EF vs ADO", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        });
-    }
-
-    private void PrintPreview()
-    {
-        if (_currentData.Count == 0) { MessageBox.Show("Không có dữ liệu để in."); return; }
-
-        int rowIndex = 0; // Con trỏ dòng đang vẽ, sống ngoài PrintPage
-        int pageNumber = 0; // Số trang in hiện tại, reset mỗi lần bắt đầu in
-
-        using var printDoc = new PrintDocument();
-
-        printDoc.BeginPrint += (_, _) =>
-        {
-            rowIndex = 0;
-            pageNumber = 0;
+            Dock = DockStyle.Fill, Padding = new Padding(12, 8, 10, 4),
+            BackColor = FrostyTheme.PanelSoft, Margin = new Padding(4, 0, 4, 0)
         };
+        var title = new Label { Text = caption, Dock = DockStyle.Top, Height = 24,
+            ForeColor = FrostyTheme.Text, Font = FrostyTheme.HeaderFont, AutoEllipsis = true };
+        var value = new Label { Text = "—", Dock = DockStyle.Fill,
+            ForeColor = color, Font = FrostyTheme.StoreText(DeviceDpi).LongTitle,
+            TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        card.Controls.AddRange([value, title]);
+        host.Controls.Add(card, host.Controls.Count, 0);
+        return value;
+    }
 
-        printDoc.PrintPage += (s, e) =>
+    private Panel ChartPanel(string title)
+    {
+        var panel = new Panel { Dock = DockStyle.Fill, Margin = new Padding(4), BackColor = FrostyTheme.Panel, Padding = new Padding(8) };
+        var lbl = new Label { Text = title, Dock = DockStyle.Top, Height = 24,
+            ForeColor = FrostyTheme.Accent, Font = FrostyTheme.HeaderFont };
+        panel.Controls.Add(lbl);
+        lbl.SendToBack();
+        return panel;
+    }
+
+    private static CartesianChart NewRevenueChart() => new()
+    {
+        Dock = DockStyle.Fill, AutoUpdateEnabled = false, AnimationsSpeed = TimeSpan.Zero,
+        YAxes = [new Axis { MinLimit = 0, Labeler = v => v.ToString("N0"),
+            LabelsPaint = new SolidColorPaint(Ink(FrostyTheme.Text)),
+            SeparatorsPaint = new SolidColorPaint(Ink(FrostyTheme.Border)) }]
+    };
+
+    private static CartesianChart NewCcuChart() => new()
+    {
+        Dock = DockStyle.Fill, AutoUpdateEnabled = false, AnimationsSpeed = TimeSpan.Zero,
+        YAxes = [new Axis { MinLimit = 0, MaxLimit = 3.5,
+            LabelsPaint = new SolidColorPaint(Ink(FrostyTheme.Text)),
+            SeparatorsPaint = new SolidColorPaint(Ink(FrostyTheme.Border)) }]
+    };
+
+    private void BindRevenue(IReadOnlyList<RevenueByMonthDto> data)
+    {
+        double peak = data.Count == 0 ? 0 : (double)data.Max(d => Math.Max(d.GameRevenue, d.ItemRevenue));
+        if (_chartRevenue.YAxes?.FirstOrDefault() is Axis axis)
         {
-            pageNumber++;
-
-            var g = e.Graphics;
-            if (g is null) { e.HasMorePages = false; return; }
-
-            using var fontTitle = new Font("Arial", 16, FontStyle.Bold);
-            using var fontHeader = new Font("Arial", 10, FontStyle.Bold);
-            using var fontBody = new Font("Arial", 10);
-
-            float y = 50;
-
-            // ==== HEADER: vẽ ở mọi trang ====
-            g.DrawString("BÁO CÁO DOANH THU CHI TIẾT", fontTitle, Brushes.Black, 150, y);
-            y += 40;
-            g.DrawString($"Ngày in: {DateTime.Now:dd/MM/yyyy HH:mm}  —  Trang {pageNumber}",
-                fontBody, Brushes.Black, 50, y);
-            y += 30;
-
-            // Header cột
-            g.DrawString("Mã đơn", fontHeader, Brushes.Black, 50, y);
-            g.DrawString("Khách hàng", fontHeader, Brushes.Black, 200, y);
-            g.DrawString("Ngày tạo", fontHeader, Brushes.Black, 350, y);
-            g.DrawString("Tổng tiền", fontHeader, Brushes.Black, 500, y);
-            y += 25;
-            g.DrawLine(Pens.Black, 50, y, 600, y);
-            y += 10;
-
-            // ==== BODY: bắt đầu từ rowIndex ====
-            while (rowIndex < _currentData.Count)
-            {
-                var item = _currentData[rowIndex];
-
-                g.DrawString(item.OrderCode, fontBody, Brushes.Black, 50, y);
-                g.DrawString(item.Username, fontBody, Brushes.Black, 200, y);
-                g.DrawString(item.CreatedAt.ToString("dd/MM/yyyy"), fontBody, Brushes.Black, 350, y);
-                g.DrawString(item.TotalAmount.ToString("N0"), fontBody, Brushes.Black, 500, y);
-                y += 25;
-                rowIndex++;
-
-                if (y > e.PageBounds.Height - 60)
-                {
-                    e.HasMorePages = true;
-                    return; // using sẽ dispose font tự động
-                }
-            }
-
-            e.HasMorePages = false;
+            double scale = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, peak / 2))));
+            axis.MinStep = Math.Max(1, Math.Ceiling(peak / 2 / scale) * scale);
+        }
+        _chartRevenue.Series = data.Count == 0 ? Array.Empty<ISeries>() : new ISeries[]
+        {
+            new ColumnSeries<decimal> { Values = data.Select(d => d.GameRevenue).ToArray(), Name = "Bán game",
+                Fill = new SolidColorPaint(Ink(FrostyTheme.Accent)) },
+            new ColumnSeries<decimal> { Values = data.Select(d => d.ItemRevenue).ToArray(), Name = "Vật phẩm",
+                Fill = new SolidColorPaint(Ink(FrostyTheme.Lime)) }
         };
+        _chartRevenue.XAxes = data.Count == 0 ? Array.Empty<Axis>() : new[]
+        {
+            new Axis { Labels = data.Select(d => d.Label).ToArray(),
+                LabelsPaint = new SolidColorPaint(Ink(FrostyTheme.Text)),
+                SeparatorsPaint = new SolidColorPaint(Ink(FrostyTheme.Border)) }
+        };
+    }
 
-        using var preview = new PrintPreviewDialog { Document = printDoc, Width = 800, Height = 600 };
-        preview.ShowDialog(this);
+    private void BindCcu(IReadOnlyList<CcuByDayDto> data)
+    {
+        _chartCcu.Series = data.Count == 0 ? Array.Empty<ISeries>() : new ISeries[]
+        {
+            new LineSeries<int> { Values = data.Select(d => d.PeakConcurrentPlayers).ToArray(), Name = "CCU",
+                GeometrySize = 8, Stroke = new SolidColorPaint(Ink(FrostyTheme.Accent), 3),
+                Fill = new SolidColorPaint(Ink(FrostyTheme.Accent).WithAlpha(60)) }
+        };
+        _chartCcu.XAxes = data.Count == 0 ? Array.Empty<Axis>() : new[]
+        {
+            new Axis { Labels = data.Select(d => d.Label).ToArray(),
+                LabelsPaint = new SolidColorPaint(Ink(FrostyTheme.Text)),
+                SeparatorsPaint = new SolidColorPaint(Ink(FrostyTheme.Border)) }
+        };
+        var max = data.Count == 0 ? 0 : data.Max(d => d.PeakConcurrentPlayers);
+        var axis = _chartCcu.YAxes?.FirstOrDefault();
+        if (axis is not null) axis.MaxLimit = Math.Max(3.5, max + 0.5);
+        _kpiCcu.Text = $"{max:N0} người";
+    }
+
+    private void RecreateHeaderChartsOnce()
+    {
+        if (!_headerBound || _headerRecreated || IsDisposed) return;
+        _headerRecreated = true;
+        SwapChart(ref _chartRevenue);
+        SwapChart(ref _chartCcu);
+    }
+
+    private static void SwapChart(ref CartesianChart chart)
+    {
+        var parent = chart.Parent;
+        if (parent is null) return;
+        var series = chart.Series;
+        var xAxes = chart.XAxes;
+        var yAxes = chart.YAxes;
+        parent.Controls.Remove(chart);
+        chart.Dispose();
+        chart = new CartesianChart
+        {
+            Dock = DockStyle.Fill, AnimationsSpeed = TimeSpan.Zero,
+            Series = series, XAxes = xAxes, YAxes = yAxes
+        };
+        parent.Controls.Add(chart);
+        chart.BringToFront();
+    }
+
+    protected override void ClearTotals()
+    {
+        if (_kpiGame != null) _kpiGame.Text = _kpiItem.Text = _kpiTotal.Text = "—";
+    }
+
+    protected override async Task RefreshHeaderAsync()
+    {
+        var revenue = await _reportService.GetRevenueByMonthAsync(12);
+        var ccu = await _reportService.GetCcuByDayAsync(7);
+        if (IsDisposed) return;
+        BindRevenue(revenue);
+        BindCcu(ccu);
+        _headerBound = true;
+        RecreateHeaderChartsOnce();
+    }
+
+    protected override async Task<List<RevenueRow>> QueryAsync(RevenueFilterDto filter)
+    {
+        var rows = _forPublisher
+            ? (await _reportService.GetRevenueDetailsForPublisherAsync(filter)).Select(RevenueRow.FromItem).ToList()
+            : (await _reportService.GetRevenueDetailsAsync(filter)).Select(RevenueRow.FromOrder).ToList();
+        var sales = await _itemService.GetSalesAsync(filter.FromDate, filter.ToDate);
+        if (filter.MinAmount is decimal min) sales = sales.Where(s => s.Subtotal >= min).ToList();
+        if (filter.MaxAmount is decimal max && max > 0) sales = sales.Where(s => s.Subtotal <= max).ToList();
+
+        if (IsDisposed) return [];
+        var games = rows.Sum(r => r.Amount);
+        var items = sales.Sum(s => s.Subtotal);
+        _kpiGame.Text = $"{games:N0} đ";
+        _kpiItem.Text = $"{items:N0} đ";
+        _kpiTotal.Text = $"{games + items:N0} đ";
+        rows.AddRange(sales.Select(RevenueRow.FromInGameItemSale));
+        return rows.OrderByDescending(r => r.CreatedAt).ToList();
+    }
+
+    protected override async Task CompareAsync()
+    {
+        var ef = (await _reportService.GetRevenueByMonthAsync(12)).ToDictionary(x => (x.Year, x.Month), x => x.TotalRevenue);
+        if (IsDisposed) return;
+        var ado = (await _adoRepo.GetRevenueByMonthAsync(12))
+            .ToDictionary(x => (x.Year, x.Month), x => x.TotalRevenue);
+        if (IsDisposed) return;
+
+        var differences = new List<string>();
+        foreach (var key in ef.Keys.Union(ado.Keys).Order())
+        {
+            bool hasEf = ef.TryGetValue(key, out var left);
+            bool hasAdo = ado.TryGetValue(key, out var right);
+            if (hasEf && hasAdo && left == right) continue;
+            differences.Add($"{key.Month:D2}/{key.Year}   EF: {(hasEf ? left.ToString("N0") : "thiếu")}   ADO: {(hasAdo ? right.ToString("N0") : "thiếu")}");
+        }
+        var result = differences.Count > 0 ? string.Join(Environment.NewLine, differences)
+            : ef.Count == 0 ? "Chưa có doanh thu để đối chiếu."
+            : $"Khớp {ef.Count} tháng. Tổng doanh thu mỗi bên là {ef.Values.Sum():N0} đ.";
+        MessageBox.Show(this, "Đối chiếu tối đa 12 tháng có giao dịch gần nhất (gồm game + vật phẩm), không áp dụng bộ lọc trên bảng.\n\n" + result,
+            "Đối chiếu EF Core và ADO.NET", MessageBoxButtons.OK,
+            differences.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
     }
 }

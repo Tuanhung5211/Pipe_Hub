@@ -115,6 +115,40 @@ public class ReportServiceTests : IAsyncLifetime
     private void SetPlayer() => _currentUser.SetUser(_playerId, "player", "Test Player", "Player");
 
     [Fact]
+    public async Task PublisherReport_FiltersOwnCompletedLinesBySubtotal_NotOrderTotalOrUnitPrice()
+    {
+        await using var db = _factory.CreateDbContext();
+        var role = new Role { Name = "Publisher" };
+        var seller = new User { Username = "seller", FullName = "Seller", Email = "seller@test.local",
+            Role = role, PasswordHash = "ignored", IsActive = true };
+        var other = new User { Username = "other", FullName = "Other", Email = "other@test.local",
+            Role = role, PasswordHash = "ignored", IsActive = true };
+        db.Users.AddRange(seller, other);
+        await db.SaveChangesAsync();
+        var ownGame = new Game { Title = "My game", PublisherId = seller.Id, Status = GameStatus.Approved };
+        var otherGame = new Game { Title = "Other game", PublisherId = other.Id, Status = GameStatus.Approved };
+        var paid = await db.Orders.SingleAsync(o => o.OrderCode == "C");
+        var pending = await db.Orders.SingleAsync(o => o.OrderCode == "P");
+        db.OrderItems.AddRange(
+            new OrderItem { Order = paid, Game = ownGame, Quantity = 2, UnitPrice = 75000 },
+            new OrderItem { Order = paid, Game = otherGame, Quantity = 1, UnitPrice = 150000 },
+            new OrderItem { Order = pending, Game = ownGame, Quantity = 1, UnitPrice = 50000 });
+        await db.SaveChangesAsync();
+
+        _currentUser.SetUser(seller.Id, seller.Username, seller.FullName, "Publisher");
+        var service = CreateService();
+        var line = Assert.Single(await service.GetRevenueDetailsForPublisherAsync(new RevenueFilterDto()));
+        Assert.Equal("My game", line.GameTitle);
+        Assert.Equal(150000m, line.Subtotal);
+        var exact = new RevenueFilterDto { MinAmount = 150000, MaxAmount = 150000 };
+        Assert.Single(await service.GetRevenueDetailsForPublisherAsync(exact));
+        Assert.Empty(await service.GetRevenueDetailsForPublisherAsync(exact with { MinAmount = null, MaxAmount = 149999 }));
+        Assert.Empty(await service.GetRevenueDetailsForPublisherAsync(exact with { MinAmount = 150001, MaxAmount = null }));
+        SetPlayer();
+        await Assert.ThrowsAsync<AppException>(() => service.GetRevenueDetailsForPublisherAsync(exact));
+    }
+
+    [Fact]
     public async Task GetRevenueDetailsAsync_WhenAdminAndNoFilter_ReturnsAllCompletedOrders()
     {
         SetAdmin();
@@ -223,6 +257,32 @@ public class ReportServiceTests : IAsyncLifetime
         var result = await service.GetCcuByDayAsync(7);
 
         Assert.Empty(result);
+    }
+
+    [Fact]
+    public async Task PeakConcurrent_DistinctAccounts_CrossMidnight_AdjacentSessions()
+    {
+        SetAdmin();
+        await using var db = _factory.CreateDbContext();
+        var game = new Game { Title = "CCU", PublisherId = _adminId, Status = GameStatus.Approved };
+        db.Games.Add(game);
+        await db.SaveChangesAsync();
+        var day = DateTime.Today.AddDays(-2);
+        PlaySession Session(int user, int start, int end) => new()
+        {
+            UserId = user, GameId = game.Id,
+            StartedAt = day.AddMinutes(start).ToUniversalTime(),
+            EndedAt = day.AddMinutes(end).ToUniversalTime()
+        };
+        db.PlaySessions.AddRange(Session(_adminId, -60, 20), Session(_adminId, -50, 12),
+            Session(_playerId, -20, -10), Session(_playerId, 20, 35));
+        await db.SaveChangesAsync();
+        var data = await CreateService().GetCcuByDayAsync(7);
+        Assert.Equal(7, data.Count);
+        Assert.Equal(2, data[^2].PeakConcurrentPlayers);
+        Assert.Equal(1, data[^1].PeakConcurrentPlayers);
+        Assert.Equal(2, data[^1].UniquePlayers);
+        Assert.Equal(day, data[^1].Date);
     }
 
     [Fact]

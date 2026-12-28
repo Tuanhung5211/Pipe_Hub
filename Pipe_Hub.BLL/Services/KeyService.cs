@@ -46,12 +46,12 @@ public class KeyService : IKeyService
             throw new AppException($"Không tìm thấy game với Id = {gameId}.");
         }
 
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền sinh key cho game này.");
         }
 
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Publisher hoặc Admin mới sinh được key.");
         }
@@ -148,12 +148,12 @@ public class KeyService : IKeyService
         }
 
         // Chặn Player
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền xem danh sách key.");
         }
         // Chặn Publisher xem key game người khác
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền xem key của game này.");
         }
@@ -195,13 +195,13 @@ public class KeyService : IKeyService
         }
 
         // Player chỉ xem QR của key thuộc đơn hàng của mình
-        if (_currentUser.IsPlayer && (key.Order == null || key.Order.UserId != _currentUser.UserId))
+        if (_currentUser.HasPlayerAccess && (key.Order == null || key.Order.UserId != _currentUser.UserId))
         {
             throw new AppException("Không có quyền xem key này.");
         }
 
         // Publisher chỉ xem QR của key thuộc game mình sở hữu
-        if (_currentUser.IsPublisher && key.Game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && key.Game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Không có quyền xem key này");
         }

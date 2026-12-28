@@ -20,3 +20,23 @@ TestResults/
 
 # NuGet
 *.nupkg
+# Build & publish
+bin/
+obj/
+publish/
+*.csproj.user
+
+# File nặng & tham khảo
+pics/
+pics.zip
+ref/
+
+# Cấu hình AI agent cục bộ
+.opencode/
+opencode.json
+AGENTS.md
+# Bao cao Word/PDF/ZIP
+docs/*.docx
+docs/*.pdf
+docs/*.zip
+docs/BaoCao_LTTQ_PipeHub/

@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
@@ -9,231 +8,180 @@ using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Auth;
 
-public class LoginForm : Form
+public class LoginForm : AuthDialog
 {
     private readonly IAuthService _authService;
     private readonly CurrentUserContext _currentUser;
     private readonly IServiceProvider _serviceProvider;
+    private readonly TextBox _txtUsername = new();
+    private readonly SafeTextBox _txtPassword = new() { UseSystemPasswordChar = true };
+    private readonly CheckBox _chkShowPassword = new() { Text = "Hiện mật khẩu" };
+    private readonly CheckBox _remember = new() { Text = "Ghi nhớ tên đăng nhập" };
+    private readonly Button _btnLogin = new FrostyButton(secondary: true) { Text = "Đăng nhập" };
+    private readonly Button _btnRegister = new FrostyButton { Text = "Đăng ký" };
+    private readonly LinkLabel _switch = Link("Dùng email");
+    private readonly Label _identifier;
+    private bool _byEmail;
+    private string _name = "", _email = "";
 
-    private SafeTextBox _txtUsername = null!;
-    private SafeTextBox _txtPassword = null!;
-    private CheckBox _chkShowPassword = null!;
-    private Button _btnLogin = null!;
-    private Button _btnRegister = null!;
-    private ErrorProvider _errorProvider = null!;
-    private Label _lblTitle = null!;
-
-    public LoginForm(
-        IAuthService authService,
-        CurrentUserContext currentUser,
-        IServiceProvider serviceProvider)
+    public LoginForm(IAuthService authService, CurrentUserContext currentUser, IServiceProvider serviceProvider)
+        : base("Đăng nhập", 1, 2)
     {
         _authService = authService;
         _currentUser = currentUser;
         _serviceProvider = serviceProvider;
-
-        InitializeComponents();
-
-        Load += (s, e) => _txtUsername.Focus();
-    }
-
-    private void InitializeComponents()
-    {
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoValidate = AutoValidate.EnableAllowFocusChange;
-
-        Text = "Pipe Hub — Đăng nhập";
-        StartPosition = FormStartPosition.CenterScreen;
-
-        // Chế độ test ngầm (script CI/Kiểm tra tự động): đặt cửa sổ ngoài màn hình ngay từ đầu.
-        if (Environment.GetEnvironmentVariable("PIPEHUB_OFFSCREEN") == "1")
+        _identifier = AddField(_txtUsername, "Tên đăng nhập", 0, 0,
+            () => _byEmail ? EmailError(_txtUsername.Text) :
+                string.IsNullOrWhiteSpace(_txtUsername.Text) ? "Nhập tên đăng nhập của bạn." : null, link: _switch);
+        _switch.LinkClicked += (_, _) =>
         {
-            StartPosition = FormStartPosition.Manual;
-            Location = new Point(-3200, -200);
-        }
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        ClientSize = new Size(400, 280);
-        Font = new Font("Segoe UI", 9F);
-
-        _errorProvider = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink };
-
-        _lblTitle = new Label
-        {
-            Text = "PIPE HUB",
-            Font = new Font("Segoe UI", 18F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215),
-            TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(0, 20),
-            Size = new Size(ClientSize.Width, 40)
-        };
-
-        var lblUsername = new Label
-        {
-            Text = "Tên đăng nhập:",
-            Location = new Point(50, 90),
-            Size = new Size(120, 25)
-        };
-
-        _txtUsername = new SafeTextBox
-        {
-            Location = new Point(170, 90),
-            Size = new Size(180, 25)
-        };
-        _txtUsername.TextChanged += TextBoxHelper.SanitizeUsername;
-        _txtUsername.Validating += TxtUsername_Validating;
-
-        var lblPassword = new Label
-        {
-            Text = "Mật khẩu:",
-            Location = new Point(50, 130),
-            Size = new Size(120, 25)
-        };
-
-        _txtPassword = new SafeTextBox
-        {
-            Location = new Point(170, 130),
-            Size = new Size(180, 25),
-            UseSystemPasswordChar = true
+            if (_byEmail) _email = _txtUsername.Text;
+            else _name = _txtUsername.Text;
+            SelectMode(!_byEmail);
+            _txtUsername.Focus();
+            _txtUsername.SelectAll();
         };
         _txtPassword.TextChanged += TextBoxHelper.SanitizePassword;
-        _txtPassword.Validating += TxtPassword_Validating;
+        AddField(_txtPassword, "Mật khẩu", 0, 1,
+            () => _txtPassword.Text.Length == 0 ? "Nhập mật khẩu của bạn." : null);
+        _chkShowPassword.CheckedChanged += (_, _) => _txtPassword.UseSystemPasswordChar = !_chkShowPassword.Checked;
+        AddActions(_chkShowPassword, _btnLogin, _btnRegister, _remember);
+        _btnLogin.Click += LoginClick;
+        _btnRegister.Click += RegisterClick;
 
-        _chkShowPassword = new CheckBox
+        _name = ReadRememberedName();
+        _remember.Checked = _name.Length > 0;
+        _remember.CheckedChanged += (_, _) =>
         {
-            Text = "Hiện mật khẩu",
-            // FINAL2: cách ô mật khẩu 8px (trước đây 2px) — tránh chồng lấn mép ô khi phóng DPI.
-            Location = new Point(170, 163),
-            Size = new Size(180, 20)
+            if (!_remember.Checked) SaveRememberedName("");
         };
-        _chkShowPassword.CheckedChanged += (s, e) =>
-            _txtPassword.UseSystemPasswordChar = !_chkShowPassword.Checked;
+        SelectMode(false);
+        Shown += (_, _) => FocusCredentials();
+    }
 
-        // FINAL2: ApplyAll đổi font nút thành HeaderFont (10pt đậm) nên nút 90px cắt chữ
-        // "Đăng nhập" thành "Đăng" — nới bề rộng hai nút lên 110px và lùi sang trái cho cân.
-        _btnLogin = new Button
+    private void SelectMode(bool email)
+    {
+        _byEmail = email;
+        _switch.Text = email ? "Dùng tên đăng nhập" : "Dùng email";
+        _identifier.Text = _txtUsername.AccessibleName = email ? "Email" : "Tên đăng nhập";
+        _txtUsername.Text = email ? _email : _name;
+        ClearFieldError(_txtUsername);
+        NotifyUser("");
+    }
+
+    private void FocusCredentials()
+    {
+        if (_txtUsername.Text.Length == 0) _txtUsername.Focus();
+        else _txtPassword.Focus();
+    }
+
+    private async void LoginClick(object? sender, EventArgs e)
+    {
+        UserDto? user = null;
+        await SubmitAsync(_btnLogin, async () =>
         {
-            Text = "Đăng nhập",
-            Location = new Point(155, 188),
-            Size = new Size(110, 32),
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _btnLogin.Click += BtnLogin_Click;
-
-        _btnRegister = new Button
-        {
-            Text = "Đăng ký",
-            Location = new Point(272, 188),
-            Size = new Size(110, 32)
-        };
-        _btnRegister.Click += BtnRegister_Click;
-
-        AcceptButton = _btnLogin;
-
-        Controls.AddRange(new Control[]
-        {
-            _lblTitle, lblUsername, _txtUsername, lblPassword, _txtPassword,
-            _chkShowPassword, _btnLogin, _btnRegister
+            var identifier = _txtUsername.Text.Trim();
+            var result = await _authService.LoginAsync(new LoginRequestDto
+            {
+                Username = _byEmail ? "" : identifier,
+                Email = _byEmail ? identifier : null,
+                Password = _txtPassword.Text
+            });
+            if (IsDisposed) return;
+            _chkShowPassword.Checked = false;
+            _txtPassword.Clear();
+            if (result.IsSuccess) user = result.Data;
+            else NotifyUser(result.ErrorMessage ?? "Đăng nhập thất bại.");
         });
-
-        // Theme đăng nhập đồng bộ với MainForm/StoreForm/GameDetailForm.
-        FrostyTheme.ApplyAll(this);
-        _lblTitle.ForeColor = FrostyTheme.Accent;
-    }
-
-    private void TxtUsername_Validating(object? sender, CancelEventArgs e)
-    {
-        e.Cancel = !_errorProvider.Check(_txtUsername,
-            !string.IsNullOrWhiteSpace(_txtUsername.Text.Trim()),
-            "Vui lòng nhập tên đăng nhập.");
-    }
-
-    private void TxtPassword_Validating(object? sender, CancelEventArgs e)
-    {
-        e.Cancel = !_errorProvider.Check(_txtPassword,
-            !string.IsNullOrWhiteSpace(_txtPassword.Text),
-            "Vui lòng nhập mật khẩu.");
-    }
-
-    private async void BtnLogin_Click(object? sender, EventArgs e)
-    {
-        if (!ValidateChildren()) return;
-
-        var username = _txtUsername.Text.Trim();
-        var password = _txtPassword.Text.Trim();
-
-        await this.RunSafeAsync(async () =>
+        if (IsDisposed) return;
+        if (user == null)
         {
+            if (_txtPassword.TextLength == 0 && _txtUsername.TextLength > 0 &&
+                (!_byEmail || EmailError(_txtUsername.Text) == null)) _txtPassword.Focus();
+            return;
+        }
+
+        await this.RunSafeAsync(() =>
+        {
+            _name = _remember.Checked ? user.Username : "";
+            _email = "";
+            if (_remember.Checked) SaveRememberedName(_name);
+            bool logout = true;
             try
             {
-                _btnLogin.Enabled = false;
-                _btnLogin.Text = "Đang đăng nhập...";
-
-                var request = new LoginRequestDto
-                {
-                    Username = username,
-                    Password = password
-                };
-
-                var result = await _authService.LoginAsync(request);
-
-                if (!result.IsSuccess)
-                {
-                    MessageBox.Show(
-                        result.ErrorMessage ?? "Đăng nhập thất bại.",
-                        "Đăng nhập",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
-                    _txtPassword.Clear();
-                    _txtPassword.Focus();
-                    return;
-                }
-
-                var user = result.Data!;
-                _currentUser.SetUser(user.Id, user.Username, user.FullName, user.RoleName);
-
-                var mainForm = _serviceProvider.GetRequiredService<MainForm>();
+                _currentUser.SetUser(user.Id, user.Username, user.FullName, user.RoleName, user.CanPublish);
+                using var scope = _serviceProvider.CreateScope();
+                var main = scope.ServiceProvider.GetRequiredService<MainForm>();
                 Hide();
-                mainForm.ShowDialog();
-                var logout = mainForm.LogoutRequested;
-                mainForm.Dispose();
-                _currentUser.Clear();
-                if (logout) { _txtPassword.Clear(); _txtUsername.Clear(); Show(); _txtUsername.Focus(); }
-                else { Close(); }
+                main.ShowDialog();
+                logout = main.LogoutRequested;
             }
             finally
             {
-                _btnLogin.Enabled = true;
-                _btnLogin.Text = "Đăng nhập";
+                _currentUser.Clear();
+                if (!IsDisposed && logout)
+                {
+                    SelectMode(false);
+                    Show();
+                    FocusCredentials();
+                }
             }
+            if (!logout) Close();
+            return Task.CompletedTask;
         });
     }
 
-    private void BtnRegister_Click(object? sender, EventArgs e)
+    private void RegisterClick(object? sender, EventArgs e)
     {
-        // Tạo scope riêng → dispose cùng form modal
+        _chkShowPassword.Checked = false;
         using var scope = _serviceProvider.CreateScope();
-        var registerForm = scope.ServiceProvider.GetRequiredService<RegisterForm>();
-        registerForm.ShowDialog(this);
+        var form = scope.ServiceProvider.GetRequiredService<RegisterForm>();
+        if (form.ShowDialog(this) != DialogResult.OK) return;
+        _name = form.RegisteredUsername;
+        _email = "";
+        SelectMode(false);
+        _txtPassword.Clear();
+        ClearFieldError(_txtPassword);
+        NotifyUser("Đã tạo tài khoản. Nhập mật khẩu để đăng nhập.", success: true);
+        _txtPassword.Focus();
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        // Cho phép đóng form dù validation đang fail (tránh bug không đóng được)
-        AutoValidate = AutoValidate.Disable;
-        base.OnFormClosing(e);
-    }
+    private static string NamePath => Path.Combine(Environment.GetFolderPath(
+        Environment.SpecialFolder.LocalApplicationData), "Pipe_Hub", "login-name.txt");
 
-    protected override void Dispose(bool disposing)
+    private static string ReadRememberedName()
     {
-        if (disposing)
+        if (Environment.GetEnvironmentVariable("PIPEHUB_OFFSCREEN") == "1") return "";
+        try
         {
-            _errorProvider?.Dispose();
+            var file = new FileInfo(NamePath);
+            if (!file.Exists || file.Length > 256) return "";
+            var name = File.ReadAllText(NamePath).Trim();
+            return name.Length <= 50 ? name : "";
         }
-        base.Dispose(disposing);
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Serilog.Log.Warning(ex, "Không đọc được tên đăng nhập đã lưu");
+            return "";
+        }
+    }
+
+    private void SaveRememberedName(string username)
+    {
+        if (Environment.GetEnvironmentVariable("PIPEHUB_OFFSCREEN") == "1") return;
+        try
+        {
+            if (username.Length == 0) File.Delete(NamePath);
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(NamePath)!);
+                File.WriteAllText(NamePath, username);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Serilog.Log.Warning(ex, "Không cập nhật được tên đăng nhập đã lưu");
+            NotifyUser("Không cập nhật được tên ghi nhớ trên máy này.");
+        }
     }
 }

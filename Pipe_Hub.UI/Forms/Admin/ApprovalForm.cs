@@ -13,6 +13,11 @@ public class ApprovalForm : BaseCrudForm
 {
     private readonly IGameService _gameService;
 
+    private readonly TextBox _preview = new()
+    {
+        Dock = DockStyle.Bottom, ReadOnly = true, Multiline = true, BorderStyle = BorderStyle.None,
+        AccessibleName = "Thông tin game chờ duyệt", ScrollBars = ScrollBars.Vertical
+    };
     private List<GameDto> _pendingGames = new();
 
     public ApprovalForm(IGameService gameService)
@@ -24,7 +29,32 @@ public class ApprovalForm : BaseCrudForm
         _btnEdit.Text = "Duyệt";
         _btnDelete.Text = "Từ chối";
 
+        Controls.Add(_preview);
+        Controls.SetChildIndex(_preview, 1);
+        _grid.SelectionChanged += (_, _) => Preview();
+        Load += (_, _) =>
+        {
+            _preview.Height = FrostyTheme.StorePixels(144, DeviceDpi);
+            _preview.Font = FrostyTheme.StoreText(DeviceDpi).Body;
+            _preview.BackColor = FrostyTheme.PanelSoft;
+            _preview.ForeColor = FrostyTheme.Text;
+            Pipe_Hub.UI.Controls.DarkScrollPanel.ApplyDarkScrollTheme(_preview);
+        };
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid,
+            "game", "Tìm game hoặc nhà phát hành", "Không có game chờ duyệt phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
+    }
+
+    private void Preview()
+    {
+        var game = GetSelectedGame();
+        _btnEdit.Enabled = _btnDelete.Enabled = _preview.Visible = game != null;
+        if (game == null) return;
+        var stock = game.Price == 0 ? "Miễn phí" : $"{game.AvailableKeys:N0} mã key tuỳ chọn";
+        var sale = game.SalePrice is decimal price ? $"   ·   Giá ưu đãi {price:N0} đ" : "";
+        var genres = game.GenreNames.Count > 0 ? $"   ·   {game.GenresText}" : "";
+        var description = string.IsNullOrWhiteSpace(game.Description) ? "Chưa có mô tả." : game.Description;
+        _preview.Text = $"{game.Title}   ·   {game.PublisherName}   ·   {stock}{sale}{genres}\r\n\r\n{description}";
     }
 
     protected override void OnAddClicked()
@@ -77,16 +107,12 @@ public class ApprovalForm : BaseCrudForm
             return;
         }
 
-        var confirm = MessageBox.Show(
-            $"Từ chối game '{selected.Title}'?",
-            "Xác nhận từ chối",
-            MessageBoxButtons.YesNo,
-            MessageBoxIcon.Question);
-        if (confirm != DialogResult.Yes) return;
+        var reason = Shared.DecisionDialog.Rejection(this, "Từ chối game", selected.Title, "nhà phát hành");
+        if (reason == null) return;
 
         await this.RunSafeAsync(async () =>
         {
-            var result = await _gameService.RejectAsync(selected.Id);
+            var result = await _gameService.RejectAsync(selected.Id, reason);
 
             if (!result.IsSuccess)
             {
@@ -106,10 +132,10 @@ public class ApprovalForm : BaseCrudForm
     {
         await this.RunSafeAsync(async () =>
         {
-            var games = await _gameService.GetAllVisibleAsync();
-            _pendingGames = games.Where(g => g.Status == "Pending").ToList();
-            BindToGrid(_pendingGames);
-            SetCountLabel(_pendingGames.Count);
+            var games = await _gameService.GetPendingAsync();
+            if (IsDisposed) return;
+            _pendingGames = games.ToList();
+            OnSearchChanged(_txtSearch.Text.Trim());
         });
     }
 
@@ -172,7 +198,12 @@ public class ApprovalForm : BaseCrudForm
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Ngày tạo",
+            HeaderText = "Kho mã",
+            FillWeight = 13
+        });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Gửi duyệt",
             DataPropertyName = "CreatedAt",
             FillWeight = 20,
             DefaultCellStyle = new DataGridViewCellStyle { Format = "dd/MM/yyyy HH:mm" }
@@ -180,8 +211,10 @@ public class ApprovalForm : BaseCrudForm
 
         foreach (var game in games)
         {
-            _grid.Rows.Add(game.Id, game.Title, game.PublisherName, game.Price, game.CreatedAt);
+            _grid.Rows.Add(game.Id, game.Title, game.PublisherName, game.Price,
+                game.Price == 0 ? "Miễn phí" : game.AvailableKeys?.ToString("N0") ?? "—", (game.UpdatedAt ?? game.CreatedAt).ToLocalTime());
         }
+        Preview();
     }
 
     private GameDto? GetSelectedGame()

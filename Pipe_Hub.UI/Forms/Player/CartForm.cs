@@ -1,474 +1,410 @@
 using Microsoft.Extensions.DependencyInjection;
+using Pipe_Hub.BLL.Common;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Controls;
+using Pipe_Hub.UI.Forms.Main;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Player;
 
-/// <summary>
-/// Giỏ hàng (T7 Bước 1, làm theo mô tả — chưa đối chiếu ảnh `ref/client/`):
-/// cột nội dung theo ContentColumnWidth; trái là các hàng 72px (capsule 184x69, tên,
-/// PriceBlock, liên kết Xóa ở phải, hover theo SearchRowBg); phải là khung
-/// "Tổng ước tính" (nền BuyBox) gồm số game, tổng tiền, số dư ví, nút xanh
-/// Thanh toán (không đủ số dư thì cảnh báo + nút Nạp ví thay thế) và nút phụ
-/// Tiếp tục mua sắm. Thêm game chỉ từ cửa hàng. Giỏ trống hiện thông báo + nút Về cửa hàng.
-/// </summary>
+/// <summary>Giỏ hàng và tổng ước tính. Giá và quyền mua được kiểm tra lại khi xác nhận đơn.</summary>
 public class CartForm : Form
 {
     private readonly ICartService _cartService;
-    private readonly IWalletService _walletService;
-    private readonly IServiceProvider _serviceProvider;
-    private readonly ImageCache _cache = new(ImageCacheCapacity);
-    private const int ImageCacheCapacity = 120;
+    private readonly IGameService _games;
+    private readonly IWalletService _wallet;
+    private readonly IServiceProvider _services;
+    private readonly ImageCache _cache = new(40);
+    private readonly DarkScrollPanel _scroll = new() { Dock = DockStyle.Fill, Tag = FrostyTheme.StoreStyled };
+    private readonly BufferedPanel _column = new() { Dock = DockStyle.Top };
+    private readonly BufferedPanel _left = new() { Dock = DockStyle.Fill };
+    private readonly BufferedPanel _side = new() { Dock = DockStyle.Right };
+    private readonly BufferedPanel _summary = new() { Dock = DockStyle.Top };
+    private readonly CapsuleRailControl _suggestions = new()
+    {
+        Dock = DockStyle.Top, FitParent = true, Columns = 3, RailTitle = "Khám phá game miễn phí", Visible = false
+    };
+    private readonly BufferedPanel _lines = new() { Dock = DockStyle.Top };
+    private readonly List<CartItemDto> _items = [];
+    private readonly Dictionary<int, GameDto> _details = [];
+    private readonly Dictionary<int, string> _issues = [];
+    private List<GameDto> _suggestedGames = [];
+    private readonly Label _notice;
+    private readonly Label _count;
+    private readonly Panel _originalRow;
+    private readonly Panel _savingRow;
+    private readonly Label _subtotal;
+    private readonly Label _saving;
+    private readonly Label _total;
+    private readonly Label _balance;
+    private readonly Label _warning;
+    private readonly FrostyButton _pay;
+    private readonly FrostyButton _topUp;
+    private readonly FrostyButton _clear;
+    private readonly Panel _actions;
+    private bool _busy;
+    private bool _ready;
+    private decimal _funds;
+    private MainForm? Shell => TopLevelControl as MainForm;
+    private int Px(int n) => FrostyTheme.StorePixels(n, DeviceDpi);
+    private FrostyTheme.StoreFonts Fonts => FrostyTheme.StoreText(DeviceDpi);
+    private static string Money(decimal value) => value == 0 ? "0đ" : FrostyTheme.FormatPrice(value);
 
-    private Panel _colPanel = null!;
-    private DarkScrollPanel _listScroller = null!;
-    private Panel _emptyPanel = null!;
-    private Label _lblCartCount = null!;
-    private Label _lblCartTotal = null!;
-    private Label _lblBalance = null!;
-    private Label _lblWarn = null!;
-    private FrostyButton _btnCheckout = null!;
-    private FrostyButton _btnTopUp = null!;
-    private FrostyButton _btnClear = null!;
-    private FrostyButton _btnContinue = null!;
-    private StatusStrip _statusStrip = null!;
-    private ToolStripStatusLabel _lblCount = null!;
-
-    private List<CartItemDto> _items = new();
-    private decimal _balance;
-    private bool _balanceLoaded;
-
-    public CartForm(
-        ICartService cartService,
-        IGameService gameService,
-        IWalletService walletService,
+    public CartForm(ICartService cartService, IGameService gameService, IWalletService walletService,
         IServiceProvider serviceProvider)
     {
         _cartService = cartService;
-        _walletService = walletService;
-        _serviceProvider = serviceProvider;
-        InitializeComponents();
-        Load += async (s, e) => await LoadAllAsync();
-    }
-
-    private void InitializeComponents()
-    {
+        _games = gameService;
+        _wallet = walletService;
+        _services = serviceProvider;
         Text = "Giỏ hàng";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1100, 640);
-        MinimumSize = new Size(880, 480);
-        Font = FrostyTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(800, 460);
+        AutoScaleMode = AutoScaleMode.None;
+        FrostyTheme.Apply(this);
+        _scroll.BackColor = _column.BackColor = _left.BackColor = _suggestions.BackColor = FrostyTheme.Panel;
+        _summary.BackColor = FrostyTheme.SearchResult;
 
-        _colPanel = new Panel { Location = new Point(0, 0), Size = new Size(1060, ClientSize.Height), BackColor = FrostyTheme.Page };
-        _colPanel.Paint += (s, e) => FrostyTheme.DrawVerticalGradient(e.Graphics, _colPanel.ClientRectangle,
-            FrostyTheme.Panel, FrostyTheme.Page);
-        _colPanel.Resize += (_, _) => CenterColumn();
+        var header = new BufferedPanel { Dock = DockStyle.Top, Height = Px(94), Padding = new Padding(0, Px(10), 0, 0) };
+        var trail = Line("Cửa hàng    ›    Giỏ hàng", Fonts.Caption, FrostyTheme.TextMuted, 26);
+        trail.Cursor = Cursors.Hand;
+        trail.Click += (_, _) => Store();
+        var title = Line("Giỏ hàng của bạn", Fonts.DetailTitle, FrostyTheme.StoreWhite, 44);
+        var refresh = ActionButton("Làm mới", () => RunAsync(ReloadAsync));
+        refresh.Dock = DockStyle.Right;
+        refresh.Width = Px(108);
+        var shortcuts = new Panel { Dock = DockStyle.Right, Width = Px(280), Padding = new Padding(0, Px(24), 0, Px(22)) };
+        var wishlist = new FrostyButton(secondary: true) { Text = "Yêu thích", Dock = DockStyle.Left, Width = Px(156), Font = Fonts.Nav };
+        wishlist.Click += (_, _) => OpenWishlist();
+        shortcuts.Controls.AddRange([wishlist, refresh]);
+        header.Controls.AddRange([title, trail, shortcuts]);
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 52, Padding = new Padding(16, 10, 16, 6), BackColor = Color.Transparent, Tag = "frosty-transparent" };
-        var lblTitle = new Label
+        _notice = Line("Đang tải giỏ hàng…", Fonts.Body, FrostyTheme.Text, 54);
+        _notice.Padding = new Padding(Px(14), 0, Px(14), 0);
+        _notice.BackColor = FrostyTheme.SearchResult;
+        _actions = new Panel { Dock = DockStyle.Top, Height = Px(65), Padding = new Padding(0, Px(10), 0, Px(15)) };
+        var more = new FrostyButton { Dock = DockStyle.Left, Width = Px(182), Text = "Tiếp tục mua sắm", Font = Fonts.Nav };
+        more.Click += (_, _) => Store();
+        _clear = ActionButton("Xóa tất cả", () => RunAsync(ClearCartAsync));
+        _clear.Dock = DockStyle.Right;
+        _clear.Width = Px(130);
+        _actions.Controls.AddRange([more, _clear]);
+        _suggestions.GameClicked += game => OpenDetail(game.Id);
+        _left.Controls.AddRange([_suggestions, _actions, _lines, _notice]);
+
+        _count = Line("Tổng ước tính", Fonts.Section, FrostyTheme.StoreWhite, 36);
+        _originalRow = Amount("Giá gốc", Fonts.Body, FrostyTheme.Text, 28, out _subtotal);
+        _savingRow = Amount("Tiết kiệm", Fonts.Body, FrostyTheme.Lime, 30, out _saving);
+        var totalRow = Amount("Tổng cộng", Fonts.Section, FrostyTheme.StoreWhite, 46, out _total);
+        var balanceRow = Amount("Số dư ví", Fonts.Body, FrostyTheme.TextMuted, 30, out _balance);
+        _warning = Line("", Fonts.Body, FrostyTheme.ReviewNegative, 58);
+        _pay = ActionButton("Thanh toán", () => RunAsync(CheckoutAsync), true);
+        _topUp = new FrostyButton(secondary: true) { Text = "Nạp ví", Dock = DockStyle.Top, Height = Px(42), Font = Fonts.Nav };
+        _topUp.Click += (_, _) => OpenWallet();
+        var gap = new Panel { Dock = DockStyle.Top, Height = Px(8) };
+        _topUp.VisibleChanged += (_, _) => gap.Visible = _topUp.Visible;
+        var history = new FrostyButton { Text = "Lịch sử đơn hàng", Dock = DockStyle.Top, Height = Px(42), Font = Fonts.Nav };
+        history.Click += (_, _) => OpenOrders();
+        var divider = new Panel { Dock = DockStyle.Top, Height = Px(1), BackColor = FrostyTheme.StoreDivider };
+        _summary.Padding = new Padding(Px(16));
+        _summary.Controls.AddRange([history, new Panel { Dock = DockStyle.Top, Height = Px(8) }, _topUp, gap,
+            _pay, _warning, balanceRow, totalRow, divider, _savingRow, _originalRow, _count]);
+        _summary.Visible = false;
+        _lines.Height = 0;
+        _actions.Visible = false;
+        var content = new BufferedPanel { Dock = DockStyle.Fill };
+        _side.Controls.Add(_summary);
+        content.Controls.AddRange([_left, _side]);
+        _column.Controls.AddRange([content, header]);
+        _scroll.Controls.Add(_column);
+        Controls.Add(_scroll);
+        _scroll.ClientSizeChanged += (_, _) => Fit();
+        Load += async (_, _) =>
         {
-            Dock = DockStyle.Left,
-            Width = 420,
-            Text = "Giỏ hàng của bạn",
-            Font = FrostyTheme.PageTitleFont,
-            ForeColor = Color.White,
-            BackColor = Color.Transparent,
-            Tag = "frosty-transparent",
-            TextAlign = ContentAlignment.MiddleLeft
+            Fit();
+            await RunAsync(ReloadAsync);
+            if (!IsDisposed && _ready) await this.RunSafeAsync(LoadSuggestionsAsync);
         };
-        header.Controls.Add(lblTitle);
-
-        var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Tag = "frosty-transparent" };
-        body.Padding = new Padding(16, 4, 16, 12);
-
-        _listScroller = new DarkScrollPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 0, 6, 0) };
-        _listScroller.Resize += (_, _) => UpdateRowWidths();
-
-        _emptyPanel = BuildEmptyPanel();
-        _emptyPanel.Visible = false;
-
-        var summary = BuildSummaryPanel();
-
-        // Docking: Fill (body) thêm sau cùng; trong body, Fill (_listScroller) thêm sau Right (summary).
-        body.Controls.Add(_listScroller);
-        body.Controls.Add(_emptyPanel);
-        body.Controls.Add(summary);
-        _emptyPanel.BringToFront();
-
-        // T14 mục 1: chỉ giữ StatusStrip của MainForm — ẩn strip riêng (cũng là hai mảng lệch màu ở góc dưới giỏ).
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
-        _lblCount = new ToolStripStatusLabel { Text = "0 game trong giỏ", Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-        _statusStrip.Items.Add(_lblCount);
-
-        _colPanel.Controls.Add(body);
-        _colPanel.Controls.Add(header);
-
-        Controls.Add(_colPanel);
-        Controls.Add(_statusStrip);
-        _colPanel.BringToFront();
-
-        // T13 mục 5: gradient nền trang trải hết bề ngang (hai bên cột 1200px không còn mảng đen).
-        Paint += (s, e) => FrostyTheme.PaintPageGradient(this, e);
-        CenterColumn();
-        Resize += (_, _) => CenterColumn();
-
-        FrostyTheme.ApplyAll(this);
+        this.RegisterShortcut(Keys.F5, async () => await RunAsync(ReloadAsync));
     }
 
-    private Panel BuildSummaryPanel()
+    private Label Line(string text, Font font, Color color, int height) => new()
     {
-        var panel = new Panel
-        {
-            Dock = DockStyle.Right,
-            Width = 300,
-            BackColor = FrostyTheme.PanelSoft,
-            Padding = new Padding(14)
-        };
+        Text = text, Font = font, ForeColor = color, Dock = DockStyle.Top, Height = Px(height),
+        TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, AutoEllipsis = true
+    };
 
-        var lblHead = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 28,
-            Text = "Tổng ước tính",
-            Font = FrostyTheme.HeaderFont,
-            ForeColor = FrostyTheme.BuyBoxText,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(0, 0, 0, 8)
-        };
-
-        _lblCartCount = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 22,
-            Text = "Số game: 0",
-            ForeColor = FrostyTheme.Text,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-
-        _lblCartTotal = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 30,
-            Text = "Tổng cộng: 0đ",
-            Font = FrostyTheme.SectionTitleFont,
-            ForeColor = FrostyTheme.Lime,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(0, 2, 0, 8)
-        };
-
-        _lblBalance = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 22,
-            Text = "Số dư ví: …",
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = FrostyTheme.PanelSoft,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-
-        _lblWarn = new Label
-        {
-            Dock = DockStyle.Top,
-            // T13 chụp kiểm chứng: 36px cắt dòng hai của cảnh báo số dư — nâng lên 46px.
-            Height = 46,
-            Text = string.Empty,
-            ForeColor = FrostyTheme.ReviewNegative,
-            BackColor = FrostyTheme.PanelSoft,
-            AutoEllipsis = false,
-            Margin = new Padding(0, 4, 0, 8),
-            Visible = false
-        };
-
-        _btnCheckout = new FrostyButton(primary: true, buy: true)
-        {
-            Text = "Thanh toán",
-            Dock = DockStyle.Top,
-            Height = 40,
-            Margin = new Padding(0, 6, 0, 8)
-        };
-        _btnCheckout.Click += async (s, e) => await OpenCheckoutAsync();
-
-        _btnTopUp = new FrostyButton(primary: true, buy: true)
-        {
-            Text = "Nạp ví",
-            Dock = DockStyle.Top,
-            Height = 40,
-            Margin = new Padding(0, 6, 0, 8),
-            Visible = false
-        };
-        _btnTopUp.Click += (s, e) => OpenWalletPage();
-
-        _btnContinue = new FrostyButton
-        {
-            Text = "Tiếp tục mua sắm",
-            Dock = DockStyle.Top,
-            Height = 34,
-            // T14 mục 5: giãn các nút bên phải cách nhau đều 8px.
-            Margin = new Padding(0, 0, 0, 8)
-        };
-        _btnContinue.Click += (s, e) => TryOpenStorefront();
-
-        _btnClear = new FrostyButton
-        {
-            Text = "Xóa hết",
-            Dock = DockStyle.Top,
-            Height = 34,
-            Margin = new Padding(0, 0, 0, 0)
-        };
-        _btnClear.Click += async (s, e) => await ClearCartAsync();
-
-        // Dock.Top xếp ngược thứ tự thêm: thêm từ dưới lên trên.
-        panel.Controls.Add(_btnClear);
-        panel.Controls.Add(_btnContinue);
-        panel.Controls.Add(_btnTopUp);
-        panel.Controls.Add(_btnCheckout);
-        panel.Controls.Add(_lblWarn);
-        panel.Controls.Add(_lblBalance);
-        panel.Controls.Add(_lblCartTotal);
-        panel.Controls.Add(_lblCartCount);
-        panel.Controls.Add(lblHead);
-        return panel;
+    private Panel Amount(string caption, Font font, Color color, int height, out Label amount)
+    {
+        var row = new Panel { Dock = DockStyle.Top, Height = Px(height) };
+        var label = Line(caption, font, color, height);
+        label.Dock = DockStyle.Left;
+        label.Width = TextRenderer.MeasureText(caption, font).Width + Px(8);
+        amount = Line("", font, color, height);
+        amount.Dock = DockStyle.Fill;
+        amount.TextAlign = ContentAlignment.MiddleRight;
+        row.Controls.AddRange([amount, label]);
+        return row;
     }
 
-    private void CenterColumn()
+    private FrostyButton ActionButton(string text, Func<Task> action, bool buy = false)
     {
-        if (_colPanel is null) return;
-        var w = FrostyTheme.ContentColumnWidth(Math.Max(280, ClientSize.Width));
-        _colPanel.Width = w;
-        _colPanel.Left = Math.Max(0, (ClientSize.Width - w) / 2);
-        _colPanel.Height = ClientRectangle.Height;
-    }
-
-    private async Task LoadAllAsync()
-    {
-        await this.RunSafeAsync(async () =>
+        var button = new FrostyButton(primary: buy, buy: buy)
         {
-            await ReloadCartAsync();
-            var wallet = await _walletService.GetMyWalletAsync();
-            _balance = wallet.Balance;
-            _balanceLoaded = true;
-            UpdateSummary();
-        });
+            Text = text, Dock = DockStyle.Top, Height = Px(42), Font = Fonts.Nav
+        };
+        button.Click += async (_, _) => await action();
+        return button;
     }
 
-    private async Task ReloadCartAsync()
+    private void Fit()
     {
-        _items = (await _cartService.GetAsync()).ToList();
-        RebuildRows();
-        UpdateSummary();
+        if (IsDisposed || _actions == null) return;
+        int inset = Math.Max(Px(18), (_scroll.ClientSize.Width - 1200) / 2);
+        _scroll.Padding = new Padding(inset, 0, inset, Px(18));
+        int width = _scroll.ClientSize.Width - inset * 2;
+        _side.Width = Math.Clamp(width * 31 / 100, Px(305), Px(376));
+        _left.Padding = new Padding(0, 0, Px(18), 0);
+        int railWidth = Math.Max(1, width - _side.Width - _left.Padding.Right);
+        _suggestions.Height = _suggestions.GameCount == 0 ? 0 : _suggestions.PreferredHeightForWidth(railWidth);
+        var leftHeight = _lines.Height + _actions.Height + _suggestions.Height + (_notice.Visible ? _notice.Height : 0);
+        int rightHeight = _summary.Padding.Vertical + _summary.Controls.Cast<Control>().Where(c => c.Visible).Sum(c => c.Height);
+        _summary.Height = rightHeight;
+        _column.Height = Px(94) + Math.Max(leftHeight, rightHeight);
     }
 
-    /// <summary>Thêm game vào giỏ (lưu bền). Trả false nếu bị từ chối (đã mua/đã có trong giỏ...).</summary>
-    public async Task<bool> AddGameAsync(GameDto game)
+    private async Task RunAsync(Func<Task> operation)
     {
-        var result = await _cartService.AddAsync(game.Id);
-        if (!result.IsSuccess)
+        if (_busy || IsDisposed) return;
+        _busy = true;
+        _pay.Enabled = false;
+        try { await this.RunSafeAsync(operation); }
+        finally
         {
-            MessageBox.Show(result.ErrorMessage ?? "Không thêm được game vào giỏ.",
-                "Giỏ hàng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return false;
+            _busy = false;
+            if (!IsDisposed) _pay.Enabled = _ready && _items.Count > 0 && _issues.Count == 0;
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _ready = false;
+        var items = await _cartService.GetAsync();
+        if (IsDisposed) return;
+        var wallet = await _wallet.GetMyWalletAsync();
+        if (IsDisposed) return;
+        var details = new Dictionary<int, GameDto>();
+        foreach (var item in items)
+        {
+            try { details[item.GameId] = await _games.GetByIdAsync(item.GameId); }
+            catch (AppException) { /* Game đã bị ẩn vẫn phải có thể xóa khỏi giỏ. */ }
+            if (IsDisposed) return;
         }
 
-        await ReloadCartAsync();
-        return true;
+        _items.Clear();
+        _items.AddRange(items);
+        _funds = wallet.Balance;
+        _details.Clear();
+        _issues.Clear();
+        foreach (var item in items)
+        {
+            var game = details.GetValueOrDefault(item.GameId);
+            if (game != null) _details.Add(item.GameId, game);
+            if (game == null || game.Status != "Approved") _issues[item.GameId] = "Đã ngừng bán";
+            else if (game.HasPendingOrder) _issues[item.GameId] = "Có đơn chờ thanh toán";
+        }
+        _ready = true;
+        Render();
     }
 
-    private async Task RemoveByIdAsync(int gameId)
+    private void Render()
     {
-        await this.RunSafeAsync(async () =>
+        _lines.SuspendLayout();
+        try
         {
-            var result = await _cartService.RemoveAsync(gameId);
-            if (!result.IsSuccess)
+            while (_lines.Controls.Count > 0) _lines.Controls[0].Dispose();
+            int height = 0;
+            foreach (var item in _items.AsEnumerable().Reverse())
             {
-                MessageBox.Show(result.ErrorMessage ?? "Không xóa được game khỏi giỏ.",
-                    "Giỏ hàng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                var row = new CartRowControl { Dock = DockStyle.Top };
+                row.Bind(item, _details.GetValueOrDefault(item.GameId), _issues.GetValueOrDefault(item.GameId), _cache);
+                row.GameClicked += OpenDetail;
+                row.DeleteClicked += async id => await RunAsync(() => RemoveAsync(id, false));
+                row.MoveClicked += async id => await RunAsync(() => RemoveAsync(id, true));
+                var gap = new Panel { Dock = DockStyle.Top, Height = Px(8) };
+                _lines.Controls.AddRange([gap, row]);
+                height += row.Height + gap.Height;
             }
+            _lines.Height = height;
+        }
+        finally { _lines.ResumeLayout(true); }
 
-            await ReloadCartAsync();
-        });
+        var total = _items.Sum(item => item.UnitPrice);
+        var saving = _items.Sum(item => Math.Max(0m, (_details.GetValueOrDefault(item.GameId)?.Price ?? 0m) - item.UnitPrice));
+        bool empty = _items.Count == 0;
+        bool shortfall = _issues.Count == 0 && total > _funds;
+        _notice.Visible = empty;
+        _notice.Text = "Giỏ hàng của bạn đang trống.";
+        _clear.Visible = !empty;
+        _actions.Visible = _summary.Visible = true;
+        _count.Text = $"Tổng ước tính  ·  {_items.Count} game";
+        _subtotal.Text = Money(total + saving);
+        _saving.Text = Money(saving);
+        _originalRow.Visible = _savingRow.Visible = saving > 0;
+        _total.Text = empty ? Money(0) : FrostyTheme.FormatPrice(total);
+        _balance.Text = Money(_funds);
+        _warning.Visible = _issues.Count != 0 || shortfall;
+        _warning.Text = _issues.Count != 0
+            ? $"Có {_issues.Count} game chưa thể mua. Hãy chuyển sang Yêu thích hoặc xóa khỏi giỏ."
+            : $"Ví còn thiếu {Money(total - _funds)}. Bạn có thể nạp ví hoặc chọn VietQR.";
+        _topUp.Visible = shortfall;
+        _pay.Visible = !empty;
+        _pay.Text = _issues.Count > 0 ? "Chưa thể thanh toán" :
+            shortfall ? "Thanh toán qua VietQR" : total == 0 ? "Nhận miễn phí" : "Tiến hành thanh toán";
+        ShowSuggestions();
+    }
+
+    private async Task LoadSuggestionsAsync()
+    {
+        var library = await _services.GetRequiredService<ILibraryService>().GetMyLibraryAsync();
+        if (IsDisposed) return;
+        var owned = library.Select(x => x.GameId).ToHashSet();
+        var games = await _games.GetAllVisibleAsync();
+        if (IsDisposed) return;
+        _suggestedGames = games.Where(g => g.Price == 0 && g.Status == "Approved" && !owned.Contains(g.Id))
+            .OrderByDescending(g => g.SteamReviewCount).ToList();
+        ShowSuggestions();
+    }
+
+    private void ShowSuggestions()
+    {
+        var picks = _suggestedGames.Where(g => !_items.Any(i => i.GameId == g.Id)).Take(9).ToList();
+        _suggestions.Bind(picks, _cache);
+        _suggestions.Visible = picks.Count > 0;
+        _suggestions.BringToFront();
+        Fit();
+    }
+
+    public async Task<bool> AddGameAsync(GameDto game)
+    {
+        if (game.HasPendingOrder)
+        {
+            MessageBox.Show("Game đã có trong đơn chờ thanh toán.",
+                "Giỏ hàng", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+        var result = await _cartService.AddAsync(game.Id);
+        if (result.IsSuccess) return true;
+        MessageBox.Show(result.ErrorMessage ?? "Không thể thêm game vào giỏ.", "Giỏ hàng",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return false;
+    }
+
+    private async Task RemoveAsync(int id, bool save)
+    {
+        if (save)
+        {
+            var wishlist = _services.GetRequiredService<IWishlistService>();
+            if (!await wishlist.IsInWishlistAsync(id))
+            {
+                var added = await wishlist.AddAsync(id);
+                if (!added.IsSuccess) throw new AppException(added.ErrorMessage ?? "Không thể lưu game vào Yêu thích.");
+            }
+        }
+        var result = await _cartService.RemoveAsync(id);
+        if (IsDisposed) return;
+        await ReloadAsync();
+        if (!result.IsSuccess) throw new AppException(result.ErrorMessage ?? "Không thể xóa game khỏi giỏ.");
     }
 
     private async Task ClearCartAsync()
     {
-        if (_items.Count == 0) return;
-        await this.RunSafeAsync(async () =>
+        if (_items.Count == 0 || MessageBox.Show(this, $"Xóa tất cả {_items.Count} game khỏi giỏ hàng?",
+                "Xác nhận xóa", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        try
         {
-            foreach (var item in _items.ToList())
+            foreach (var item in _items)
             {
                 var result = await _cartService.RemoveAsync(item.GameId);
-                if (!result.IsSuccess)
-                {
-                    MessageBox.Show(result.ErrorMessage ?? "Không xóa được game khỏi giỏ.",
-                        "Giỏ hàng", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    break;
-                }
-            }
-            await ReloadCartAsync();
-        });
-    }
-
-    private void RebuildRows()
-    {
-        var oldRows = _listScroller.Content.Controls.OfType<CartRowControl>().ToList();
-        foreach (var row in oldRows)
-        {
-            _listScroller.Content.Controls.Remove(row);
-            row.Dispose();
-        }
-
-        var rowWidth = Math.Max(320, _listScroller.ClientSize.Width - 24);
-        foreach (var item in _items)
-        {
-            // T11 Bước 1: hàng tự vẽ (CartRowControl) — tên lấy toàn bộ phần còn lại theo bề rộng đo của giá + Xóa.
-            var row = new CartRowControl
-            {
-                Location = new Point(12, _listScroller.Content.Controls.Count * (FrostyTheme.SearchRowHeight + 8)),
-                Width = rowWidth
-            };
-            row.Bind(item.GameId, item.Title, item.UnitPrice, item.CoverImagePath, _cache);
-            row.DeleteClicked += async id => await RemoveByIdAsync(id);
-            _listScroller.Content.Controls.Add(row);
-        }
-
-        _listScroller.Visible = _items.Count > 0;
-        _emptyPanel.Visible = _items.Count == 0;
-        _lblCount.Text = $"{_items.Count} game trong giỏ";
-    }
-
-    private void UpdateRowWidths()
-    {
-        if (_listScroller is null) return;
-        var w = Math.Max(320, _listScroller.ClientSize.Width - 24);
-        foreach (var row in _listScroller.Content.Controls.OfType<CartRowControl>())
-            row.Width = w;
-    }
-
-    private void UpdateSummary()
-    {
-        var total = _items.Sum(i => i.UnitPrice);
-        _lblCartCount.Text = $"Số game: {_items.Count}";
-        _lblCartTotal.Text = $"Tổng cộng: {FrostyTheme.FormatPrice(total)}";
-        _lblBalance.Text = _balanceLoaded ? $"Số dư ví: {FrostyTheme.FormatPrice(_balance)}" : "Số dư ví: …";
-
-        var insufficient = _balanceLoaded && total > 0 && total > _balance;
-        _lblWarn.Text = insufficient ? "Số dư ví không đủ. Hãy nạp ví để thanh toán." : string.Empty;
-        _lblWarn.Visible = insufficient;
-        _btnTopUp.Visible = insufficient;
-        _btnCheckout.Visible = !insufficient;
-        _btnClear.Visible = _items.Count > 0;
-        _btnCheckout.Enabled = _items.Count > 0;
-    }
-
-    private void OpenDetailById(int gameId)
-    {
-        for (Control? c = this; c is not null; c = c.Parent)
-        {
-            if (c is Pipe_Hub.UI.Forms.Main.MainForm main)
-            {
-                main.OpenGameDetailPage(gameId);
-                return;
+                if (!result.IsSuccess) throw new AppException(result.ErrorMessage ?? "Không thể xóa game khỏi giỏ.");
             }
         }
+        finally { if (!IsDisposed) await ReloadAsync(); }
     }
 
-    private void OpenWalletPage()
+    private async Task CheckoutAsync()
     {
-        for (Control? c = this; c is not null; c = c.Parent)
+        var previous = _items.ToArray();
+        await ReloadAsync();
+        if (IsDisposed || _items.Count == 0 || _issues.Count > 0) return;
+        if (!_items.SequenceEqual(previous))
         {
-            if (c is Pipe_Hub.UI.Forms.Main.MainForm main)
-            {
-                main.OpenWalletPage();
-                return;
-            }
+            _notice.Text = "Giỏ hàng hoặc giá bán đã thay đổi. Vui lòng kiểm tra lại trước khi thanh toán.";
+            _notice.Visible = true;
+            Fit();
+            return;
         }
-        Close();
-    }
 
-    private Panel BuildEmptyPanel()
-    {
-        var panel = new Panel
+        using var checkout = ActivatorUtilities.CreateInstance<CheckoutForm>(_services, _items.ToList());
+        bool completed = checkout.ShowDialog(this) == DialogResult.OK;
+        if (IsDisposed) return;
+        if (completed && Shell is { } main)
         {
-            Dock = DockStyle.Fill,
-            // T13 mục 4: nền vùng trống dùng Panel liền với vùng danh sách — không mảng Page đen lệch.
-            BackColor = FrostyTheme.Panel,
-            Tag = "frosty-transparent"
-        };
-        var flow = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            BackColor = Color.Transparent
-        };
-        var lbl = new Label
-        {
-            Text = "Giỏ hàng của bạn đang trống.\nHãy khám phá cửa hàng và thêm game yêu thích.",
-            AutoSize = true,
-            TextAlign = ContentAlignment.MiddleCenter,
-            ForeColor = FrostyTheme.TextMuted,
-            Margin = new Padding(0, 0, 0, 12)
-        };
-        var btnStore = new FrostyButton(primary: true) { Text = "Về cửa hàng", Size = new Size(160, 34) };
-        btnStore.Click += (s, e) => TryOpenStorefront();
-        flow.Controls.Add(lbl);
-        flow.Controls.Add(btnStore);
-        panel.Controls.Add(flow);
-        panel.Resize += (_, _) =>
-        {
-            flow.Location = new Point(
-                Math.Max(0, (panel.ClientSize.Width - flow.Width) / 2),
-                Math.Max(0, (panel.ClientSize.Height - flow.Height) / 2));
-        };
-        return panel;
-    }
-
-    private void TryOpenStorefront()
-    {
-        for (Control? c = this; c is not null; c = c.Parent)
-        {
-            if (c is Pipe_Hub.UI.Forms.Main.MainForm main)
-            {
-                main.OpenStorefrontPage();
-                return;
-            }
+            await main.LoadWalletBalanceAsync();
+            if (IsDisposed) return;
+            if (checkout.Receipt?.IsCompleted == true) main.OpenLibraryPage(previous[0].GameId);
+            else main.OpenOrderHistoryPage();
+            return;
         }
-        Close();
+        await ReloadAsync();
+        if (completed && !IsDisposed) await LoadSuggestionsAsync();
     }
 
-    private async Task OpenCheckoutAsync()
+    private void OpenDetail(int id)
     {
-        await this.RunSafeAsync(async () =>
-        {
-            _items = (await _cartService.GetAsync()).ToList();
-            RebuildRows();
-            UpdateSummary();
+        if (_busy || (_items.Any(i => i.GameId == id) && !_details.ContainsKey(id))) return;
+        if (Shell is { } main) { main.OpenGameDetailPage(id); return; }
+        using var detail = ActivatorUtilities.CreateInstance<GameDetailForm>(_services, id);
+        detail.ShowDialog(this);
+        if (!IsDisposed) _ = RunAsync(ReloadAsync);
+    }
 
-            if (_items.Count == 0)
-            {
-                MessageBox.Show("Giỏ hàng đang trống.", "Giỏ hàng", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
+    private void Store()
+    {
+        if (Shell is { } main) main.OpenStorefrontPage();
+        else Close();
+    }
 
-            using var checkout = ActivatorUtilities.CreateInstance<CheckoutForm>(
-                _serviceProvider, _items.ToList());
-            if (checkout.ShowDialog(this) == DialogResult.OK)
-            {
-                await ReloadCartAsync();
-                await LoadAllAsync();
-            }
-        });
+    private void OpenWallet()
+    {
+        if (Shell is { } main) { main.OpenWalletPage(); return; }
+        using var wallet = ActivatorUtilities.CreateInstance<WalletForm>(_services);
+        wallet.ShowDialog(this);
+        if (!IsDisposed) _ = RunAsync(ReloadAsync);
+    }
+
+    private void OpenOrders()
+    {
+        if (Shell is { } main) { main.OpenOrderHistoryPage(); return; }
+        using var orders = ActivatorUtilities.CreateInstance<OrderHistoryForm>(_services);
+        orders.ShowDialog(this);
+        if (!IsDisposed) _ = RunAsync(ReloadAsync);
+    }
+
+    private void OpenWishlist()
+    {
+        if (Shell is { } main) { main.OpenWishlistPage(); return; }
+        using var wishlist = ActivatorUtilities.CreateInstance<WishlistForm>(_services);
+        wishlist.ShowDialog(this);
+        if (!IsDisposed) _ = RunAsync(ReloadAsync);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _cache?.Dispose();
+        if (disposing) _cache.Dispose();
         base.Dispose(disposing);
     }
 }

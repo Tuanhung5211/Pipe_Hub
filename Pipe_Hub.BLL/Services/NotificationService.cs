@@ -55,9 +55,6 @@ public class NotificationService : INotificationService
             return Array.Empty<LogEntryDto>();
         }
 
-        var logs = await _logService.GetByUserAsync(_currentUser.UserId.Value, count);
-        return logs
-            .Where(l => l.Action.StartsWith("Notification", StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        return await _logService.GetByUserAsync(_currentUser.UserId.Value, count, "Notification");
     }
 }

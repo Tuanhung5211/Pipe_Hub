@@ -42,6 +42,15 @@ public sealed class GameRowControl : UserControl
 
     private GameRowData? _data;
     private bool _hovered;
+    private bool _selected;
+
+    internal void SelectRow(bool selected)
+    {
+        _selected = selected;
+        BackColor = _hovered ? FrostyTheme.AccentDark : selected ? FrostyTheme.StoreTab : FrostyTheme.SearchRowBgSolid;
+    }
+
+    internal event Action<int>? GameActivated;
 
     public event Action<int>? GameClicked;
     public event Action<int>? DeleteClicked;
@@ -54,6 +63,7 @@ public sealed class GameRowControl : UserControl
 
         _cover.Location = new Point(8, (FrostyTheme.SearchRowHeight - 69) / 2);
         _cover.Paint += Cover_Paint;
+        _cover.Disposed += (_, _) => _cover.Image?.Dispose();
         Controls.Add(_cover);
 
         _lblTitle.Location = new Point(204, 8);
@@ -99,6 +109,7 @@ public sealed class GameRowControl : UserControl
         MouseEnter += (_, _) => SetHovered(true);
         MouseLeave += (_, _) => SetHovered(false);
         Click += (_, _) => RaiseClicked();
+        DoubleClick += (_, _) => ActivateRow();
 
         Resize += (_, _) => LayoutRight();
     }
@@ -181,7 +192,7 @@ public sealed class GameRowControl : UserControl
     {
         if (_hovered == hovered) return;
         _hovered = hovered;
-        BackColor = hovered ? FrostyTheme.AccentDark : FrostyTheme.SearchRowBgSolid;
+        SelectRow(_selected);
         _cover.Invalidate();
     }
 
@@ -189,11 +200,17 @@ public sealed class GameRowControl : UserControl
     {
         if (control == _btnDelete) return; // Nút Xóa không kích hoạt mở chi tiết.
         control.Click += (_, _) => RaiseClicked();
+        control.DoubleClick += (_, _) => ActivateRow();
         control.MouseEnter += (_, _) => SetHovered(true);
         control.MouseLeave += (_, _) => SetHovered(false);
         control.Cursor = Cursors.Hand;
         foreach (Control child in control.Controls)
             AttachRowEvents(child);
+    }
+
+    private void ActivateRow()
+    {
+        if (_data != null) GameActivated?.Invoke(_data.Id);
     }
 
     private void RaiseClicked()
@@ -215,17 +232,7 @@ public sealed class GameRowControl : UserControl
         if (_cover.Image is not null)
         {
             // Cover-crop giữa ảnh như capsule Steam: không méo; hiển thị 184px < gốc 616px nên không phóng.
-            var img = _cover.Image;
-            if (img.Width > 0 && img.Height > 0 && bounds.Width > 0 && bounds.Height > 0)
-            {
-                var scale = Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height);
-                var w = (int)(img.Width * scale);
-                var h = (int)(img.Height * scale);
-                var x = (bounds.Width - w) / 2;
-                var y = (bounds.Height - h) / 2;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(img, x, y, w, h);
-            }
+            FrostyTheme.DrawStoreImage(e.Graphics, _cover.Image, bounds);
             return;
         }
 

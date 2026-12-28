@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+html,body,video,iframe,#media { margin:0; width:100%; height:100%; overflow:hidden; border:0 }
+body { background:#0a0f15; color:#c7d5e0; font:13px "Segoe UI",sans-serif }
+#wait { position:absolute; inset:0; display:grid; place-items:center }
+#wait[hidden] { display:none }
+video { object-fit:cover }
+</style>
+</head>
+<body>
+<div id="media"></div>
+<div id="wait">Đang tải trailer…</div>
+<script>
+'use strict';
+const bridge = window.chrome.webview;
+const media = document.getElementById('media');
+const wait = document.getElementById('wait');
+let active = null, hlsLibrary, youtubeLibrary;
+
+function notify(item, state, seconds) {
+    if (item === active) bridge.postMessage({version:item.version, state, seconds});
+}
+
+function playing(item) {
+    if (active !== item || item.started) return;
+    item.started = true;
+    wait.hidden = true;
+    notify(item, 'playing');
+    item.timer = setInterval(() => notify(item, 'time', item.time()), 250);
+}
+
+// Chỉ ghi vị trí khi video thực sự chạy. Rời trong lúc đang tải không ghi đè mốc cũ bằng 0.
+function stopPreview(version) {
+    const item = active;
+    if (!item || item.version !== version) return null;
+    active = null;
+    clearInterval(item.timer);
+    const seconds = item.started ? item.time() : null;
+    item.destroy?.();
+    media.replaceChildren();
+    wait.hidden = false;
+    return seconds;
+}
+
+function loadScript(url) {
+    return new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.onload = resolve;
+        script.onerror = reject;
+        script.src = url;
+        document.head.appendChild(script);
+    });
+}
+
+async function playVideo(item) {
+    const video = document.createElement('video');
+    video.muted = video.defaultMuted = true;
+    video.playsInline = video.loop = video.disablePictureInPicture = true;
+    video.preload = 'auto';
+    media.replaceChildren(video);
+    let hls;
+    item.time = () => video.currentTime;
+    item.destroy = () => {
+        video.pause();
+        hls?.destroy();
+        video.removeAttribute('src');
+        video.load();
+    };
+    const fail = () => notify(item, 'error');
+    video.addEventListener('error', fail, {once:true});
+    video.addEventListener('playing', () => playing(item), {once:true});
+    video.addEventListener('loadedmetadata', () => {
+        if (active !== item) return;
+        const start = item.seconds < video.duration ? item.seconds : 0;
+        if (start > 0) video.currentTime = start;
+        video.play().catch(fail);
+    }, {once:true});
+
+    if (item.kind === 'hls') {
+        try {
+            hlsLibrary ??= loadScript('https://cdn.jsdelivr.net/npm/hls.js@1.6.15/dist/hls.min.js')
+                .catch(() => loadScript('https://unpkg.com/hls.js@1.6.15/dist/hls.min.js'));
+            await hlsLibrary;
+        } catch {
+            if (!video.canPlayType('application/vnd.apple.mpegurl')) return fail();
+        }
+        if (active !== item) return;
+        if (window.Hls?.isSupported()) {
+            hls = new Hls({
+                startPosition:item.seconds, capLevelToPlayerSize:true,
+                maxBufferLength:8, backBufferLength:2, startLevel:-1
+            });
+            hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail(); });
+            hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+                if (item === active) hls.loadSource(item.src);
+            });
+            hls.attachMedia(video);
+            return;
+        }
+    }
+    video.src = item.src;
+}
+
+async function playYouTube(item) {
+    const id = new URL(item.src).pathname.split('/')[2];
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw Error('Invalid video id');
+    youtubeLibrary ??= new Promise((resolve, reject) => {
+        window.onYouTubeIframeAPIReady = resolve;
+        loadScript('https://www.youtube.com/iframe_api').catch(reject);
+    });
+    await youtubeLibrary;
+    if (active !== item) return;
+    const node = document.createElement('div');
+    media.replaceChildren(node);
+    const player = new YT.Player(node, {
+        videoId:id, width:'100%', height:'100%',
+        playerVars:{origin:location.origin, playsinline:1, controls:0, loop:1, playlist:id},
+        events:{
+            onReady:({target}) => {
+                if (item !== active) return;
+                target.mute();
+                if (item.seconds > 0) target.seekTo(item.seconds, true);
+                target.playVideo();
+            },
+            onStateChange:({data}) => { if (data === YT.PlayerState.PLAYING) playing(item); },
+            onError:() => notify(item, 'error')
+        }
+    });
+    item.time = () => player.getCurrentTime();
+    item.destroy = () => player.destroy();
+}
+
+bridge.addEventListener('message', ({data}) => {
+    if (active) stopPreview(active.version);
+    const item = active = data;
+    const play = item.kind === 'youtube' ? playYouTube : playVideo;
+    play(item).catch(() => notify(item, 'error'));
+});
+window.addEventListener('pagehide', () => { if (active) stopPreview(active.version); });
+bridge.postMessage({state:'ready'});
+</script>
+</body>
+</html>

@@ -24,6 +24,8 @@ public class NotificationForm : BaseCrudForm
         _btnEdit.Visible = false;
         _btnDelete.Visible = false;
 
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid,
+            "email", "Tìm trong lịch sử gửi", "Không có email phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 

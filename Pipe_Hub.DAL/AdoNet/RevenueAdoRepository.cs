@@ -18,14 +18,20 @@ public class RevenueAdoRepository : IRevenueAdoRepository
     {
         var result = new List<(int Year, int Month, decimal TotalRevenue)>();
 
+        // Bao gồm cả doanh thu bán game (Orders Completed) và bán vật phẩm trong game (InGameItemSales)
+        // để đối chiếu khớp với EF Core ReportService.GetRevenueByMonthAsync.
         const string sql = @"
             SELECT TOP (@Months)
-                YEAR(CreatedAt) AS [Year],
-                MONTH(CreatedAt) AS [Month],
-                SUM(TotalAmount) AS [TotalRevenue]
-            FROM Orders
-            WHERE Status = 1 /* OrderStatus.Completed */
-            GROUP BY YEAR(CreatedAt), MONTH(CreatedAt)
+                YEAR(LocalTime) AS [Year],
+                MONTH(LocalTime) AS [Month],
+                SUM(Amount) AS [TotalRevenue]
+            FROM (
+                SELECT CreatedAt, TotalAmount AS Amount FROM Orders WHERE Status = 1 /* Completed */
+                UNION ALL
+                SELECT SoldAt, UnitPrice * Quantity AS Amount FROM InGameItemSales
+            ) AS s
+            CROSS APPLY (VALUES (s.CreatedAt AT TIME ZONE 'UTC' AT TIME ZONE @Zone)) AS localDate(LocalTime)
+            GROUP BY YEAR(LocalTime), MONTH(LocalTime)
             ORDER BY [Year] DESC, [Month] DESC;";
 
         await using var connection = new SqlConnection(_connectionString);
@@ -33,6 +39,7 @@ public class RevenueAdoRepository : IRevenueAdoRepository
 
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.AddWithValue("@Months", months);
+        command.Parameters.AddWithValue("@Zone", TimeZoneInfo.Local.Id);
 
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())

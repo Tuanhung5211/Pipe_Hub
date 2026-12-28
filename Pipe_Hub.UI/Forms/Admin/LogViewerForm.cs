@@ -1,5 +1,6 @@
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Forms.Base;
 using Pipe_Hub.UI.Helpers;
 
@@ -13,9 +14,9 @@ public class LogViewerForm : BaseCrudForm
 {
     private readonly ILogService _logService;
 
-    private readonly DateTimePicker _dtpFrom = new();
-    private readonly DateTimePicker _dtpTo = new();
-    private readonly ToolStripTextBox _txtAction = new();
+    private readonly FrostyDatePicker _dtpFrom = new();
+    private readonly FrostyDatePicker _dtpTo = new();
+    private readonly ToolStripTextBox _txtAction = new() { Name = "ActionFilter" };
     private readonly ToolStripButton _btnFilter = new("Lọc");
 
     private List<LogEntryDto> _currentLogs = new();
@@ -31,6 +32,8 @@ public class LogViewerForm : BaseCrudForm
 
         InitializeFilterBar();
 
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid,
+            "bản ghi", "Tìm trong kết quả", "Không có nhật ký phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 

@@ -10,6 +10,9 @@ public interface IGameService
     /// </summary>
     Task<IReadOnlyList<GameDto>> GetAllVisibleAsync();
 
+    /// <summary>Danh sách quản trị kèm số mã khả dụng. Chỉ Admin.</summary>
+    Task<IReadOnlyList<GameDto>> GetManagedGamesAsync();
+
     /// <summary>
     /// Lấy game theo Id. Ném AppException nếu không tồn tại.
     /// </summary>
@@ -53,7 +56,8 @@ public interface IGameService
     /// <summary>
     /// Từ chối game (Pending → Rejected). Chỉ Admin.
     /// </summary>
-    Task<Result> RejectAsync(int gameId);
+    Task<Result> RejectAsync(int gameId, string reason);
+    Task<IReadOnlyList<GameDto>> GetPendingAsync();
 
     /// <summary>
     /// Soft delete game. Publisher chỉ xóa game của mình.

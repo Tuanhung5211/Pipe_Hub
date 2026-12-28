@@ -101,6 +101,54 @@ public class AuthServiceTests : IAsyncLifetime
     // LoginAsync
     // ===========================================================
 
+    [Fact]
+    public async Task LoginByEmail_ResolvesCorrectRole_EvenWhenAnotherUsernameMatches()
+    {
+        await using var db = _factory.CreateDbContext();
+        var player = await db.Users.FindAsync(_playerId);
+        player!.Username = "publisher1@test.local";
+        await db.SaveChangesAsync();
+        var service = CreateService();
+        var login = new LoginRequestDto { Email = " Publisher1@TEST.local ", Password = ValidPassword };
+        var publisher = await service.LoginAsync(login);
+        Assert.Equal("Publisher", publisher.Data?.RoleName);
+        var byName = await service.LoginAsync(login with { Email = null, Username = player.Username });
+        Assert.Equal(_playerId, byName.Data?.Id);
+        Assert.False((await service.LoginAsync(login with { Username = player.Username })).IsSuccess);
+    }
+
+    [Fact]
+    public async Task LoginByEmail_RejectsWrongPassword_LockedAndDeletedAccounts()
+    {
+        var service = CreateService();
+        var login = new LoginRequestDto { Email = "player1@test.local", Password = ValidPassword };
+        Assert.False((await service.LoginAsync(login with { Password = "wrong" })).IsSuccess);
+        Assert.False((await service.LoginAsync(login with { Email = "locked@test.local" })).IsSuccess);
+        await using var db = _factory.CreateDbContext();
+        var player = await db.Users.FindAsync(_playerId);
+        player!.DeletedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        Assert.False((await service.LoginAsync(login)).IsSuccess);
+    }
+
+    [Fact]
+    public async Task RegisterThenLogin_UsesTrimmedEmailAndRejectsCaseDuplicates()
+    {
+        var service = CreateService();
+        var request = new RegisterRequestDto
+        {
+            Username = "newbuyer", FullName = "Người chơi", Email = "  New+game@test.local  ",
+            Password = ValidPassword, ConfirmPassword = ValidPassword
+        };
+        var registration = await service.RegisterAsync(request);
+        Assert.True(registration.IsSuccess);
+        Assert.Equal("New+game@test.local", registration.Data!.Email);
+        var login = await service.LoginAsync(new LoginRequestDto { Email = "new+game@test.local", Password = ValidPassword });
+        Assert.Equal(registration.Data.Id, login.Data?.Id);
+        Assert.False((await service.RegisterAsync(request with { Username = "another", Email = "NEW+GAME@test.local" })).IsSuccess);
+        Assert.False((await service.RegisterAsync(request with { Username = "another", Email = "invalid" })).IsSuccess);
+    }
+
     // Test 1: Login thiếu username/password → Failure
     [Fact]
     public async Task LoginAsync_WhenUsernameEmpty_ReturnsFailure()

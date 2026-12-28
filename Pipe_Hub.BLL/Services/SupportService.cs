@@ -454,6 +454,8 @@ public class SupportService : ISupportService
                 return Result.Failure($"Không tìm thấy đơn hàng '{ticket.OrderCode}' trong hệ thống.");
             }
 
+            if (order.PaymentMethod == DemoPayments.Method)
+                return Result.Failure("Đơn giả lập không phát sinh thanh toán nên không thể hoàn tiền vào ví.");
             if (order.Status == OrderStatus.Refunded)
             {
                 return Result.Failure($"Đơn {order.OrderCode} đã được hoàn tiền trước đó.");

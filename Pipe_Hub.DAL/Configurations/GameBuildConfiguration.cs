@@ -25,6 +25,9 @@ public class GameBuildConfiguration : IEntityTypeConfiguration<GameBuild>
         builder.Property(b => b.FilePath)
             .HasMaxLength(500);
 
+        builder.Property(b => b.PackageName).HasMaxLength(255);
+        builder.Property(b => b.PackageHash).HasMaxLength(64);
+
         // GameBuild → Game (many-to-1)
         builder.HasOne(b => b.Game)
             .WithMany(g => g.Builds)

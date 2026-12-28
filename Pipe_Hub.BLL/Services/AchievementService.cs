@@ -205,12 +205,12 @@ public class AchievementService : IAchievementService
             throw new AppException("Bạn chưa đăng nhập.");
         }
 
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền quản lý thành tích.");
         }
 
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền quản lý thành tích của game này.");
         }

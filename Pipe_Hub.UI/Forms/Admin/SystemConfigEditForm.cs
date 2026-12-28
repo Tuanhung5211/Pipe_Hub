@@ -40,88 +40,17 @@ public class SystemConfigEditForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(480, 320);
-        Font = new Font("Segoe UI", 9F);
-
+        Font = FrostyTheme.UiFont;
         _errorProvider = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink };
-
-        var lblHeader = new Label
-        {
-            Text = "CẤU HÌNH HỆ THỐNG",
-            Font = new Font("Segoe UI", 14F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215),
-            TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(0, 12),
-            Size = new Size(480, 32)
-        };
-
-        var controls = new List<Control> { lblHeader };
-
-        const int labelX = 25, inputX = 130, inputW = 320;
-
-        // Key (chỉ đọc)
-        controls.Add(new Label { Text = "Khóa:", Location = new Point(labelX, 65), Size = new Size(100, 25) });
-        _txtKey = new TextBox
-        {
-            Location = new Point(inputX, 62),
-            Size = new Size(inputW, 25),
-            ReadOnly = true,
-            BackColor = Color.FromArgb(240, 240, 240),
-            Text = _existingConfig.Key
-        };
-        controls.Add(_txtKey);
-
-        // Value
-        controls.Add(new Label { Text = "Giá trị:", Location = new Point(labelX, 100), Size = new Size(100, 25) });
-        _txtValue = new TextBox
-        {
-            Location = new Point(inputX, 97),
-            Size = new Size(inputW, 60),
-            Multiline = true,
-            ScrollBars = ScrollBars.Vertical,
-            Text = _existingConfig.Value
-        };
-        controls.Add(_txtValue);
-
-        // Description
-        controls.Add(new Label { Text = "Mô tả:", Location = new Point(labelX, 170), Size = new Size(100, 25) });
-        _txtDescription = new TextBox
-        {
-            Location = new Point(inputX, 167),
-            Size = new Size(inputW, 60),
-            Multiline = true,
-            ScrollBars = ScrollBars.Vertical,
-            Text = _existingConfig.Description ?? string.Empty
-        };
-        controls.Add(_txtDescription);
-
-        // Buttons
-        _btnSave = new Button
-        {
-            Text = "Lưu",
-            Location = new Point(inputX, 248),
-            Size = new Size(120, 32),
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
+        _txtKey = new TextBox { ReadOnly = true, Text = _existingConfig.Key };
+        _txtValue = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Text = _existingConfig.Value };
+        _txtDescription = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical,
+            Text = _existingConfig.Description ?? "" };
+        _btnSave = new Pipe_Hub.UI.Controls.FrostyButton(secondary: true);
         _btnSave.Click += BtnSave_Click;
-
-        _btnCancel = new Button
-        {
-            Text = "Hủy",
-            Location = new Point(inputX + 130, 248),
-            Size = new Size(120, 32)
-        };
-        _btnCancel.Click += (s, e) => Close();
-
-        controls.Add(_btnSave);
-        controls.Add(_btnCancel);
-
-        AcceptButton = _btnSave;
-        CancelButton = _btnCancel;
-
-        Controls.AddRange(controls.ToArray());
+        _btnCancel = new Pipe_Hub.UI.Controls.FrostyButton();
+        AdminEditor.Build(this, "Cấu hình hệ thống",
+            [("Khóa", _txtKey), ("Giá trị", _txtValue), ("Mô tả", _txtDescription)], _btnSave, _btnCancel);
     }
 
     private bool ValidateConfig()

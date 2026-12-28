@@ -137,6 +137,14 @@ public class ReviewServiceTests : IAsyncLifetime
         };
         ctx.Orders.Add(order);
         await ctx.SaveChangesAsync();
+        ctx.OrderItems.Add(new OrderItem
+        {
+            OrderId = order.Id,
+            GameId = _gameId,
+            Quantity = 1,
+            UnitPrice = 199_000m
+        });
+        await ctx.SaveChangesAsync();
 
         var key = new GameKey
         {

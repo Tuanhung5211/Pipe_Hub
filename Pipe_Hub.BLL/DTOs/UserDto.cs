@@ -10,10 +10,11 @@ public record UserDto
     public string Email { get; init; } = string.Empty;
     public string FullName { get; init; } = string.Empty;
     public string? Country { get; init; }
-    public double? Latitude { get; init; }
-    public double? Longitude { get; init; }
     public bool IsActive { get; init; }
+    public DateTime? DeletedAt { get; init; }
     public int RoleId { get; init; }
     public string RoleName { get; init; } = string.Empty;
+    /// <summary>Quyền phát hành bổ sung (Admin cấp cho Player, không đổi Role).</summary>
+    public bool CanPublish { get; init; }
     public DateTime CreatedAt { get; init; }
 }

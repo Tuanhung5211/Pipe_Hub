@@ -322,3 +322,42 @@ Build 0 lỗi, test 75/75, không còn tiến trình Pipe_Hub sau khi chụp.
 - **Đợt B — mục 5/7/8** (bỏ mục 6 Lịch cá nhân vì web tự chế lịch luân phiên, không có dữ liệu thật): rail “Gợi ý dựa trên các game bạn chơi” chấm điểm theo thể loại + thẻ capsule của game đã sở hữu/yêu thích (fallback giảm giá/spotlight như GetRecommendedGamesAsync của PipeWeb); rail “Bạn đã chơi {game chơi nhiều nhất}” cùng thể loại, tối đa 5, ẩn khi chưa sở hữu game nào; cụm 3 tab (Mới phát hành phổ biến/Bán chạy nhất/Ưu đãi Giáng sinh theo ListGroup new/hot/sale, tối đa 10/tab) + ô xem trước 35% (mô tả bỏ HTML, đánh giá Steam thật từ steam-meta, thể loại, ảnh chụp) — hàng hiện nền tảng · Ngày phát hành (ẩn phần thiếu), tối đa 3 pill thể loại.
 - Chưa publish/đóng gói lại sau Đợt A+B; lỗi cuộn/hover trên màn hình thật chờ người dùng tự kiểm (không dùng ảnh PrintWindow làm bằng chứng).
 Build 0 lỗi, test 75/75.
+
+### Nâng cấp quyền Publisher trên tài khoản Player (28/12/2026)
+
+- Backup trước migration: `PipeHubDb-backup-partner.bak`; migration `20261228015309_AddUserCanPublish` thêm cột `Users.CanPublish` (bit, mặc định false) — **không đổi Roles** (vẫn Admin/Publisher/Player).
+- Admin → Quản lý người dùng: thêm cột "Quyền phát hành" + nút "Cấp quyền phát hành" (`IUserManagementService.SetPublishAccessAsync`), chỉ áp dụng cho Role Player, idempotent, không tạo thêm ví, ghi log `GrantPublishAccess`/`RevokePublishAccess`.
+- `CurrentUserContext`: thêm `CanPublish` + `HasPublisherAccess = IsPublisher || CanPublish`; `LoginForm` truyền `user.CanPublish` vào `SetUser(..., bool canPublish = false)` (giữ tương thích mọi test cũ).
+- BLL: luồng mua/chơi (CartService/OrderService.CreateOrder/GamePackageService) **giữ nguyên `IsPlayer`** nên tài khoản nâng cấp không mất quyền Player; các kiểm tra Publisher đổi sang `HasPublisherAccess` kèm ownership `game.PublisherId == UserId`. Tách riêng: `GameService.GetAllVisibleAsync`/`GetByIdAsync` và `SearchService` chỉ hiện `Approved` với tài khoản nâng cấp (không lộ Draft của chính mình ở cửa hàng), `OrderService.GetByIdAsync` không cắt đơn mình mua của hãng khác.
+- UI: `MainForm` dựng cộng dồn menu Player + "Nhà phát hành", nav có thêm `│ GAME CỦA TÔI`, mặc định vẫn vào Cửa hàng; Publisher thuần giữ nguyên nav/menu cũ.
+- Test mới `PublisherCapabilityTests` (4 test) → tổng 124/124 đạt. Đã cấp thử `CanPublish=1` cho `player1` để kiểm chứng đăng nhập (`pics/player/150-dual-account-store-1920.png`, `151-dual-account-publisher-1920.png`); có thể thu hồi từ giao diện Admin.
+
+### Sở hữu game kiểu Steam — GameKey chỉ là tuỳ chọn (28/12/2026)
+
+- Backup trước thay đổi: `PipeHubDb-backup-steam.bak`. **Không cần migration DB.**
+- Bằng chứng sở hữu duy nhất: `OrderItems` thuộc `Order.Status = Completed` của user (đã là nền tảng của `LibraryService` và `GamePackageService`). Thêm `Ownership.OwnsAsync` (loại trừ `excludeOrderId` khi gọi trong `OrderKeys.AssignAsync` để không tự coi đơn hiện tại là đã sở hữu).
+- `OrderKeys.AssignAsync`: game trả phí **không còn bắt buộc `GameKey.Available`**; nếu còn mã thì gắn 1 mã vào đơn (xem/xuất trong Lịch sử đơn), nếu hết mã thì bỏ qua, đơn vẫn `Completed`. Game miễn phí vẫn sinh mã nội bộ `PIPE-FREE-…`.
+- `CartService` / `OrderService.PurchaseAsync` / `ReviewService`: kiểm tra đã sở hữu bằng `OrderItems + Completed` thay vì `GameKeys.Activated`; bỏ chặn trước checkout theo tồn kho mã.
+- UI: bỏ thông báo "Hết mã / Tạm hết mã kích hoạt" ở Trang chi tiết, Giỏ hàng, Wishlist, Checkout, Duyệt game, Phát hành; cột "Kho mã" thành "Mã key (tuỳ chọn)". `KeyService`/`KeyGeneratorForm` vẫn giữ để sinh/nhập/xuất key làm kênh phụ.
+- Test: cập nhật 8 test cũ theo hợp đồng mới + thêm `SteamOwnershipTests` (mua game 0 mã → vào Thư viện, đánh giá được, chặn mua trùng). Tổng **125/125 đạt**.
+- Kiểm chứng trên bản sao DB `PipeHubDbSteamCheck`: `player1` mua `Garry's Mod` (120.000đ, 0 mã key) thành công — đơn `ORD-20261228023850-5642` `Completed`, ví 202.000đ → 82.000đ, không sinh `GameKey` (`pics/player/152-steam-ownership-buy-1920.png`). Bản sao đã xoá, DB chính không bị thay đổi bởi lượt test này.
+
+### Bổ sung thông tin game seed mẫu (28/12/2026)
+
+- Backup: PipeHubDb-backup-coremeta.bak. DbSeeder.BackfillCoreGameMetadataAsync (idempotent, chạy cả hai nhánh DB) điền SystemRequirementsJson bằng lại BuildSyntheticRequirementsJson có sẵn và CapsuleTagsJson từ Tags+Genres đã gắn trong DB cho game không có FrostyKey.
+- Kết quả: 156/156 game có cấu hình hệ thống; 154/156 có capsule tags (2 game không có Tag/Genre trong DB giữ trống: Space Explorer đang Pending và game test b). **Không bịa** ReleaseDate, Platform, CoverImagePath, ScreenshotsJson, TrailerUrl cho 7 game hư cấu này — UI tự ẩn dòng thông tin thiếu. Chạy seed 2 lần không đổi dữ liệu; test 125/125 đạt.
+
+### Đổi thiết kế nâng cấp: cấp quyền phát hành = đổi Role lên Publisher (28/12/2026)
+
+- Theo yêu cầu: **chỉ Role Publisher mới được phát hành game**; Admin → "Cấp quyền phát hành" giờ đổi `Users.RoleId` sang `Publisher` (và giữ `CanPublish=1` để đánh dấu tài khoản nâng cấp), không tạo/add ví mới. Thu hồi trả về `Player` (chỉ áp dụng cho tài khoản đã nâng cấp).
+- Để không mất chức năng người chơi sau khi đổi Role: thêm `CurrentUserContext.HasPlayerAccess = IsPlayer || IsPublisher`, thay cho `IsPlayer` ở `CartService`, `OrderService`, `OrderService.VietQr`, `GamePackageService`, `GameService`, `KeyService`, `MainForm`, `SupportForm`. `HasPublisherAccess = IsPublisher` (không còn cấp quyền phát hành chỉ bằng cờ).
+- `MainForm`: mọi tài khoản không phải Admin đều có menu + nav Player (Cửa hàng/Thư viện/Hồ sơ/Ví/Thông tin), Role Publisher có thêm menu "Nhà phát hành" + nav `│ GAME CỦA TÔI`. **Bỏ tab "BỘ CÀI" khỏi nav Admin** (mục "Duyệt bộ cài" vẫn còn trong MenuStrip → Quản trị).
+- Hộp xác nhận cấp/thu hồi quyền rút gọn còn 1 dòng. Backup `PipeHubDb-backup-rolepub.bak`; đồng bộ `CanPublish=1` → `Role=Publisher` cho `player1`, `Hung521`. Kiểm chứng: `pics/admin/153-admin-no-bocai-1920.png`, `pics/player/154-publisher-role-1920.png` (status `Vai trò: Publisher`, ví 202.000đ, đủ cả hai nhóm chức năng). Test 125/125 đạt.
+
+### Quản lý game, doanh thu và giao dịch vật phẩm
+
+- Admin mở **Tổng quan** để xem doanh thu bán game và vật phẩm, số người chơi đồng thời, lọc giao dịch, xuất Excel/PDF và đối chiếu EF với ADO. Biểu đồ tháng và CCU có kỳ riêng. Các thẻ doanh thu và tệp xuất tính theo bộ lọc hiện tại.
+- **Quản lý game** có biểu đồ thể loại, số game chờ duyệt, số mã còn lại và quản lý vật phẩm. Admin vẫn duyệt bộ cài trong menu Quản trị. Publisher mở **Game của tôi**, chỉ quản lý sản phẩm được giao và có thể xem báo cáo riêng trong menu Báo cáo.
+- Người chơi chọn **Thư viện → Game → Vật phẩm**. Mỗi xác nhận mua một đơn vị theo giá hiện hành. Kiểm tra đơn game đã hoàn tất, tài khoản, giá và ví trong cùng giao dịch. Vật phẩm đã ngừng bán vẫn còn trong danh sách của người đã mua.
+- Ảnh cửa sổ thử lưu tại [pics/checks/revenue-items](../pics/checks/revenue-items/). Thẻ giới thiệu là ảnh kiểm tra bố cục. Chưa xác nhận tương tác rê chuột, cuộn hoặc phát video trực tiếp.
+- Hướng dẫn cài và chạy thử trong [Setup/README.md](../Pipe_Hub.UI/Setup/README.md).

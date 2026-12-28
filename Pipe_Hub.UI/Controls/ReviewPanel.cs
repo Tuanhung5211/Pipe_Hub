@@ -17,7 +17,27 @@ public class ReviewPanel : UserControl
     private bool _hasPurchased;
     private ReviewDto? _myReview;
 
-    private Label _lblHeader = null!;
+    private bool _cards = true;
+    private IReadOnlyList<ReviewDto> _reviews = [];
+    private int _pageNumber;
+    private int PageSize => _cards ? 4 : 12;
+    private readonly List<Button> _sorting = [];
+    private int _order = 1;
+    private readonly Panel _recent = new BufferedPanel { Dock = DockStyle.Right, BackColor = FrostyTheme.Panel };
+    private readonly Label _readMore = new() { Text = "Nhấp đúp để đọc đầy đủ", TextAlign = ContentAlignment.MiddleRight };
+    private Button _previous = null!, _next = null!;
+    internal event Action<IReadOnlyList<ReviewDto>>? ReviewsChanged;
+    internal event Action? LayoutChanged;
+    internal int ContentHeight => Px(154) + (_cards ? 0 : _grid.ColumnHeadersHeight)
+        + Math.Max(_cards && _reviews.Count > PageSize ? PageSize : 1, _grid.RowCount) * _grid.RowTemplate.Height;
+
+    private sealed class ReviewGrid : DataGridView
+    {
+        public ReviewGrid() => DoubleBuffered = true;
+    }
+
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+    private FrostyTheme.StoreFonts Fonts => FrostyTheme.StoreText(DeviceDpi);
     private Label _lblAverage = null!;
     private DataGridView _grid = null!;
     private Button _btnAddEdit = null!;
@@ -41,68 +61,73 @@ public class ReviewPanel : UserControl
     private void InitializeComponents()
     {
         Dock = DockStyle.Fill;
-        Padding = new Padding(10);
-        BackColor = Color.White;
-
-        _lblHeader = new Label
-        {
-            Text = "Đánh giá",
-            Font = new Font("Segoe UI", 11F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215),
-            Dock = DockStyle.Top,
-            Height = 25
-        };
-
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = FrostyTheme.Panel;
         _lblAverage = new Label
         {
-            Text = "Chưa có đánh giá",
-            Font = new Font("Segoe UI", 9F),
-            ForeColor = Color.Gray,
-            Dock = DockStyle.Top,
-            Height = 20
+            Text = "Chưa có đánh giá", Font = Fonts.Body, ForeColor = FrostyTheme.Text,
+            BackColor = BackColor, Dock = DockStyle.Top, Height = Px(26)
         };
 
-        var pnlButtons = new Panel { Dock = DockStyle.Top, Height = 35 };
-
-        _btnAddEdit = new Button
+        var pnlButtons = new BufferedFlowLayoutPanel
         {
-            Text = "Thêm đánh giá",
-            Size = new Size(120, 28),
-            Location = new Point(0, 3),
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
+            Dock = DockStyle.Top, Height = Px(42), BackColor = BackColor, WrapContents = false
         };
-        _btnAddEdit.Click += BtnAddEdit_Click;
-
-        _btnDelete = new Button
+        Button ActionButton(string text, int width, EventHandler handler)
         {
-            Text = "Xóa",
-            Size = new Size(80, 28),
-            Location = new Point(130, 3),
-            Visible = false
-        };
-        _btnDelete.Click += BtnDelete_Click;
-
-        _btnHelpful = new Button
+            var button = new FrostyButton
+            {
+                Text = text, Font = Fonts.Nav, Size = new Size(Px(width), Px(31)),
+                Margin = new Padding(0, 0, Px(6), 0), ForeColor = FrostyTheme.Accent
+            };
+            button.Click += handler;
+            pnlButtons.Controls.Add(button);
+            return button;
+        }
+        _btnAddEdit = ActionButton("Thêm đánh giá", 146, BtnAddEdit_Click);
+        _btnDelete = ActionButton("Xóa", 70, BtnDelete_Click);
+        _btnDelete.Visible = false;
+        _btnHelpful = ActionButton("Hữu ích", 96, BtnHelpful_Click);
+        _btnFunny = ActionButton("Vui cười", 96, BtnFunny_Click);
+        ActionButton("Dạng bảng", 112, (sender, _) =>
         {
-            Text = "👍 Hữu ích",
-            Size = new Size(130, 28),
-            Location = new Point(220, 3)
-        };
-        _btnHelpful.Click += BtnHelpful_Click;
-
-        _btnFunny = new Button
+            int first = _pageNumber * PageSize;
+            _cards = !_cards;
+            _pageNumber = first / PageSize;
+            ((Button)sender!).Text = _cards ? "Dạng bảng" : "Dạng thẻ";
+            ShowPage();
+        });
+        var filters = new BufferedFlowLayoutPanel
         {
-            Text = "😂 Vui cười",
-            Size = new Size(130, 28),
-            Location = new Point(360, 3)
+            Dock = DockStyle.Top, BackColor = FrostyTheme.SearchToolbar, Height = Px(38),
+            WrapContents = false, Padding = new Padding(Px(4), Px(3), 0, 0)
         };
-        _btnFunny.Click += BtnFunny_Click;
+        foreach (string title in new[] { "Mới nhất", "Hữu ích nhất", "Vui nhất" })
+        {
+            var sort = new Button
+            {
+                Text = title, FlatStyle = FlatStyle.Flat, Size = new Size(Px(122), Px(32)),
+                ForeColor = FrostyTheme.Text, Font = Fonts.Nav, Cursor = Cursors.Hand,
+                Margin = Padding.Empty, BackColor = FrostyTheme.SearchToolbar
+            };
+            sort.FlatAppearance.BorderSize = 0;
+            sort.FlatAppearance.MouseOverBackColor = FrostyTheme.StoreWishlist;
+            sort.Click += (_, _) =>
+            {
+                _pageNumber = 0;
+                _order = _sorting.IndexOf(sort);
+                ShowPage();
+            };
+            filters.Controls.Add(sort);
+            _sorting.Add(sort);
+        }
+        _readMore.Font = Fonts.Caption;
+        _readMore.ForeColor = FrostyTheme.TextMuted;
+        _readMore.Size = new Size(Px(207), Px(32));
+        _readMore.Margin = Padding.Empty;
+        filters.Controls.Add(_readMore);
 
-        pnlButtons.Controls.AddRange(new Control[] { _btnAddEdit, _btnDelete, _btnHelpful, _btnFunny });
-
-        _grid = new DataGridView
+        _grid = new ReviewGrid
         {
             Dock = DockStyle.Fill,
             AllowUserToAddRows = false,
@@ -114,7 +139,7 @@ public class ReviewPanel : UserControl
             MultiSelect = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             RowHeadersVisible = false,
-            BackgroundColor = Color.White,
+            BackgroundColor = FrostyTheme.Panel,
             BorderStyle = BorderStyle.None
         };
 
@@ -131,21 +156,178 @@ public class ReviewPanel : UserControl
         _lblStatus = new Label
         {
             Text = "Đang tải...",
-            Dock = DockStyle.Bottom,
-            Height = 20,
-            ForeColor = Color.Gray,
-            Font = new Font("Segoe UI", 8F)
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
+            ForeColor = FrostyTheme.TextMuted, Font = Fonts.Caption
         };
 
+        var pager = new BufferedPanel { Dock = DockStyle.Bottom, Height = Px(36), BackColor = FrostyTheme.PanelSoft };
+        _previous = new FrostyButton { Dock = DockStyle.Left, Text = "‹  Trang trước", Width = Px(138), Font = Fonts.Body };
+        _next = new FrostyButton { Dock = DockStyle.Right, Text = "Trang sau  ›", Width = Px(138), Font = Fonts.Body };
+        _previous.Click += (_, _) => { --_pageNumber; ShowPage(); };
+        _next.Click += (_, _) => { ++_pageNumber; ShowPage(); };
+        pager.Controls.AddRange([_lblStatus, _previous, _next]);
+        _grid.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && _grid.Rows[e.RowIndex].DataBoundItem is ReviewDto review)
+                ReadReview(review);
+        };
+        _grid.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter || _grid.CurrentRow?.DataBoundItem is not ReviewDto review) return;
+            e.SuppressKeyPress = true;
+            ReadReview(review);
+        };
         Controls.Add(_grid);
-        Controls.Add(_lblStatus);
+        Controls.Add(_recent);
+        Controls.Add(pager);
+        Controls.Add(filters);
+        SizeChanged += (_, _) => LayoutRecent();
         Controls.Add(pnlButtons);
         Controls.Add(_lblAverage);
-        Controls.Add(_lblHeader);
+        FrostyTheme.ApplyAll(_grid);
+        DarkScrollPanel.ApplyDarkScrollTheme(_grid);
+        _grid.BorderStyle = BorderStyle.None;
+        _grid.BackgroundColor = FrostyTheme.Panel;
+        _grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+        _grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        _grid.GridColor = FrostyTheme.StoreEdge;
+        _grid.ScrollBars = ScrollBars.None;
+        _grid.RowPrePaint += PaintReview;
+        BuildColumns();
+        ShowPage();
+    }
 
-        // Theme Frosty cho panel; handler và dữ liệu review giữ nguyên.
-        FrostyTheme.ApplyAll(this);
-        _lblHeader.ForeColor = FrostyTheme.Accent;
+    private void ReadReview(ReviewDto review)
+    {
+        using var dialog = new Form
+        {
+            Text = $"{review.Username}   ·   {review.CreatedAt:dd/MM/yyyy}",
+            ClientSize = new Size(Px(680), Px(400)), Padding = new Padding(Px(16)),
+            StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false,
+            MinimizeBox = false, BackColor = FrostyTheme.Panel
+        };
+        var content = new TextBox
+        {
+            Dock = DockStyle.Fill, Text = (review.Content ?? "").ReplaceLineEndings(),
+            Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+            BackColor = FrostyTheme.PanelSoft, ForeColor = FrostyTheme.Text, Font = Fonts.Body,
+            BorderStyle = BorderStyle.None
+        };
+        DarkScrollPanel.ApplyDarkScrollTheme(content);
+        var close = new FrostyButton { Dock = DockStyle.Bottom, Text = "Đóng", Height = Px(36), DialogResult = DialogResult.OK };
+        dialog.Controls.AddRange([content, close]);
+        dialog.CancelButton = close;
+        FrostyTheme.Apply(dialog);
+        dialog.Shown += (_, _) => content.Select(0, 0);
+        dialog.ShowDialog(this);
+    }
+
+    private void LayoutRecent()
+    {
+        _recent.Width = Width * 28 / 100;
+        _recent.Visible = _cards && Width >= Px(940) && _reviews.Count > PageSize;
+    }
+
+    private void BuildRecent()
+    {
+        _recent.SuspendLayout();
+        while (_recent.Controls.Count > 0) _recent.Controls[0].Dispose();
+        var shown = _grid.Rows.Cast<DataGridViewRow>().Select(row => (ReviewDto)row.DataBoundItem!).ToHashSet();
+        var recent = _reviews.Where(r => !shown.Contains(r)).OrderByDescending(r => r.CreatedAt).Take(4);
+        foreach (var review in recent.Reverse())
+        {
+            var card = new BufferedPanel
+            {
+                Dock = DockStyle.Top, Height = Px(154), Padding = new Padding(Px(14), 0, 0, Px(14)),
+                BackColor = FrostyTheme.Panel
+            };
+            var title = new Label
+            {
+                Text = $"{review.Username}   ·   {review.CreatedAt:dd/MM/yyyy}",
+                ForeColor = (review.IsRecommended ?? review.Rating >= 4) ? FrostyTheme.Accent : FrostyTheme.ReviewNegative,
+                Dock = DockStyle.Top, Height = Px(32), Font = Fonts.Nav, TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(Px(10), 0, 0, 0), BackColor = FrostyTheme.ReviewCard,
+                UseMnemonic = false, AutoEllipsis = true, Cursor = Cursors.Hand
+            };
+            var body = new Label
+            {
+                Text = PreviewText(review), Dock = DockStyle.Fill, BackColor = FrostyTheme.PanelSoft,
+                Font = Fonts.Body, Padding = new Padding(Px(10)), ForeColor = FrostyTheme.Text,
+                AutoEllipsis = true, UseMnemonic = false, Cursor = Cursors.Hand
+            };
+            title.Click += (_, _) => ReadReview(review);
+            body.Click += (_, _) => ReadReview(review);
+            card.Controls.AddRange([body, title]);
+            _recent.Controls.Add(card);
+        }
+        _recent.Controls.Add(new Label
+        {
+            Text = "MỚI ĐĂNG", Dock = DockStyle.Top, Height = Px(34), ForeColor = FrostyTheme.StoreWhite,
+            Font = Fonts.Nav, Padding = new Padding(Px(14), Px(6), 0, 0)
+        });
+        _recent.ResumeLayout(true);
+        LayoutRecent();
+    }
+
+    private static string PreviewText(ReviewDto review) =>
+        string.Join(" ", (review.Content ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private void ApplyView()
+    {
+        _grid.ColumnHeadersVisible = !_cards;
+        _grid.RowTemplate.Height = Px(_cards ? 168 : 34);
+        foreach (DataGridViewRow row in _grid.Rows) row.Height = _grid.RowTemplate.Height;
+        _grid.Invalidate();
+        LayoutChanged?.Invoke();
+    }
+
+    private void PaintReview(object? sender, DataGridViewRowPrePaintEventArgs e)
+    {
+        if (!_cards || _grid.Rows[e.RowIndex].DataBoundItem is not ReviewDto review) return;
+        e.Handled = true;
+        var g = e.Graphics;
+        var row = e.RowBounds;
+        var fonts = Fonts;
+        int pad = Px(12);
+        bool positive = review.IsRecommended ?? review.Rating >= 4;
+        var accent = positive ? FrostyTheme.Accent : FrostyTheme.ReviewNegative;
+        const TextFormatFlags line = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding |
+            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+        using var gap = new SolidBrush(FrostyTheme.Panel);
+        using var card = new SolidBrush(_grid.Rows[e.RowIndex].Selected ? FrostyTheme.ReviewSelected : FrostyTheme.PanelSoft);
+        using var stripe = new SolidBrush(FrostyTheme.ReviewCard);
+        using var badge = new SolidBrush(FrostyTheme.StoreWishlist);
+        g.FillRectangle(gap, row);
+        row.Height -= Px(10);
+        g.FillRectangle(card, row);
+        row.Inflate(-pad, -pad);
+        int userW = Math.Min(Px(238), row.Width / 4);
+        var avatar = new Rectangle(row.X, row.Y, Px(36), Px(36));
+        g.FillRectangle(badge, avatar);
+        var name = string.IsNullOrWhiteSpace(review.Username) ? "Người chơi" : review.Username;
+        TextRenderer.DrawText(g, System.Globalization.StringInfo.GetNextTextElement(name), fonts.Price, avatar,
+            FrostyTheme.StoreWhite, line | TextFormatFlags.HorizontalCenter);
+        var username = new Rectangle(avatar.Right + Px(8), row.Y, userW - avatar.Width - pad, Px(20));
+        TextRenderer.DrawText(g, name, fonts.Nav, username, FrostyTheme.Text, line);
+        username.Offset(0, Px(20));
+        TextRenderer.DrawText(g, new string('★', Math.Clamp(review.Rating, 0, 5)), fonts.Caption, username, accent, line);
+        int x = row.Left + userW, w = row.Width - userW;
+        var heading = new Rectangle(x, row.Top, w, Px(32));
+        g.FillRectangle(stripe, heading);
+        heading.Inflate(-Px(8), 0);
+        TextRenderer.DrawText(g, positive ? "▲   Khuyên dùng" : "▼   Không khuyên dùng", fonts.Section,
+            heading, accent, line);
+        TextRenderer.DrawText(g, review.CreatedAt.ToString("dd/MM/yyyy HH:mm"), fonts.Caption, heading,
+            FrostyTheme.TextMuted, line | TextFormatFlags.Right);
+        int footer = row.Bottom - Px(22);
+        var body = new Rectangle(x, heading.Bottom + Px(6), w, footer - heading.Bottom - Px(10));
+        body.Height -= body.Height % fonts.Body.Height;
+        TextRenderer.DrawText(g, PreviewText(review), fonts.Body, body, FrostyTheme.Text,
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+        using var rule = new Pen(FrostyTheme.StoreDivider);
+        g.DrawLine(rule, x, footer, row.Right, footer);
+        TextRenderer.DrawText(g, $"{review.HelpfulCount:N0} người thấy hữu ích     ·     {review.FunnyCount:N0} lượt vui cười",
+            fonts.Caption, new Rectangle(x, footer, w, Px(22)), FrostyTheme.TextMuted, line);
     }
 
     public async Task RefreshAsync()
@@ -158,32 +340,60 @@ public class ReviewPanel : UserControl
             var avg = await _reviewService.GetAverageRatingAsync(_gameId);
             _myReview = await _reviewService.GetMyReviewForGameAsync(_gameId);
 
-            BindGrid(reviews);
+            if (IsDisposed) return;
+            _reviews = reviews;
+            ShowPage();
+            ReviewsChanged?.Invoke(reviews);
 
             if (reviews.Count == 0)
                 _lblAverage.Text = "Chưa có đánh giá";
             else
             {
-                var positive = reviews.Count(r => r.Rating >= 4);
+                var positive = reviews.Count(r => r.IsRecommended ?? r.Rating >= 4);
                 var pct = positive * 100 / reviews.Count;
                 _lblAverage.Text = $"★ {avg:F1}/5 · {pct}% tích cực ({reviews.Count} đánh giá)";
             }
 
             UpdateButtons();
-            _lblStatus.Text = $"{reviews.Count} đánh giá";
+
         }
         catch (AppException ex)
         {
-            MessageBox.Show(ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!IsDisposed) MessageBox.Show(ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {
+            if (IsDisposed) return;
             Log.Error(ex, "ReviewPanel.RefreshAsync error");
             MessageBox.Show("Không thể tải đánh giá.", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
-    private void BindGrid(IReadOnlyList<ReviewDto> reviews)
+    private void ShowPage()
+    {
+        int pages = Math.Max(1, (_reviews.Count + PageSize - 1) / PageSize);
+        _pageNumber = Math.Clamp(_pageNumber, 0, pages - 1);
+        for (int i = 0; i < _sorting.Count; i++)
+        {
+            _sorting[i].BackColor = _order == i ? FrostyTheme.StoreWishlist : FrostyTheme.SearchToolbar;
+            _sorting[i].ForeColor = _order == i ? FrostyTheme.Accent : FrostyTheme.Text;
+        }
+        var sorted = _order switch
+        {
+            1 => _reviews.OrderByDescending(review => review.HelpfulCount),
+            2 => _reviews.OrderByDescending(review => review.FunnyCount),
+            _ => _reviews.OrderByDescending(review => review.CreatedAt)
+        };
+        _grid.DataSource = sorted.ThenByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+            .Skip(_pageNumber * PageSize).Take(PageSize).ToList();
+        BuildRecent();
+        _previous.Enabled = _pageNumber > 0;
+        _next.Enabled = _pageNumber + 1 < pages;
+        _lblStatus.Text = $"{_reviews.Count:N0} đánh giá  ·  Trang {_pageNumber + 1}/{pages}";
+        ApplyView();
+    }
+
+    private void BuildColumns()
     {
         _grid.DataSource = null;
         _grid.Columns.Clear();
@@ -248,7 +458,7 @@ public class ReviewPanel : UserControl
             DefaultCellStyle = new DataGridViewCellStyle { Format = "dd/MM/yyyy HH:mm" }
         });
 
-        _grid.DataSource = reviews.ToList();
+
     }
 
     private void UpdateButtons()

@@ -27,7 +27,6 @@ public class DashboardForm : Form
     private PieChart _chartGenre = null!;
     private StatusStrip _statusStrip = null!;
     private ToolStripStatusLabel _lblStatus = null!;
-    private Panel _kpiPanel = null!;
     private Label _lblKpiRevenue = null!;
     private Label _lblKpiCcu = null!;
     private Label _lblKpiGenres = null!;
@@ -61,13 +60,13 @@ public class DashboardForm : Form
         Text = "Dashboard — Tổng quan";
         ClientSize = new Size(1200, 800);
         StartPosition = FormStartPosition.CenterParent;
-        Font = new Font("Segoe UI", 9F);
+        Font = FrostyTheme.UiFont;
 
         // ===== ToolStrip =====
         _toolStrip = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(4) };
         _btnRefresh = new ToolStripButton("Làm mới") { DisplayStyle = ToolStripItemDisplayStyle.Text };
         _btnRefresh.Click += async (s, e) => await LoadDataAsync();
-        _lblLastUpdate = new ToolStripLabel("(chưa tải)") { ForeColor = Color.Gray };
+        _lblLastUpdate = new ToolStripLabel("Đang tải…") { ForeColor = FrostyTheme.TextMuted };
         _toolStrip.Items.Add(_btnRefresh);
         _toolStrip.Items.Add(new ToolStripSeparator());
         _toolStrip.Items.Add(_lblLastUpdate);
@@ -78,7 +77,7 @@ public class DashboardForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 2,
-            Padding = new Padding(8)
+            Padding = Padding.Empty
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -94,7 +93,7 @@ public class DashboardForm : Form
         pnlRevenue.Controls.Add(_lblEmptyRevenue);
 
         // CCU chart (top-right)
-        _pnlCcu = BuildChartPanel("Số người chơi (CCU) 7 ngày");
+        _pnlCcu = BuildChartPanel("Đỉnh người chơi đồng thời · 7 ngày");
         var pnlCcu = _pnlCcu;
         _chartCcu = new CartesianChart { Dock = DockStyle.Fill, Size = new Size(560, 300), AutoUpdateEnabled = false };
         pnlCcu.Controls.Add(_chartCcu);
@@ -128,53 +127,63 @@ public class DashboardForm : Form
         _lblStatus = new ToolStripStatusLabel("Sẵn sàng") { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
         _statusStrip.Items.Add(_lblStatus);
 
-        // Hàng 4 ô số liệu lớn phía trên biểu đồ.
-        // FINAL mục 1: tăng chiều cao hàng KPI (84->100) để chân chữ nhãn không bị cắt.
-        _kpiPanel = new Panel { Dock = DockStyle.Top, Height = 100, BackColor = FrostyTheme.PanelSoft, Padding = new Padding(12) };
-        _lblKpiRevenue = MakeKpiValue(_kpiPanel, 16, "DOANH THU ĐÃ THỐNG KÊ");
-        _lblKpiCcu = MakeKpiValue(_kpiPanel, 310, "NGƯỜI CHƠI (CCU MỚI NHẤT)");
-        _lblKpiGenres = MakeKpiValue(_kpiPanel, 604, "THỂ LOẠI");
-        _lblKpiPending = MakeKpiValue(_kpiPanel, 898, "GAME CHỜ DUYỆT");
+        var metrics = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, Height = 108, ColumnCount = 4, RowCount = 1,
+            Padding = new Padding(0, 10, 0, 8), Tag = FrostyTheme.StoreStyled, BackColor = FrostyTheme.Panel
+        };
+        for (int i = 0; i < 4; i++) metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        metrics.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _lblKpiRevenue = Metric("Doanh thu thống kê", FrostyTheme.Lime);
+        _lblKpiCcu = Metric("Đỉnh CCU ngày cuối", FrostyTheme.Accent);
+        _lblKpiGenres = Metric("Thể loại", FrostyTheme.StoreWhite);
+        _lblKpiPending = Metric("Game chờ duyệt", FrostyTheme.StoreWhite);
 
-        Controls.Add(layout);
-        Controls.Add(_kpiPanel);
-        Controls.Add(_toolStrip);
-        Controls.Add(_statusStrip);
+        Label Metric(string caption, Color color)
+        {
+            var card = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 10, 6),
+                BackColor = FrostyTheme.PanelSoft, Margin = new Padding(4, 0, 4, 0) };
+            var label = new Label { Text = caption, Font = FrostyTheme.HeaderFont, ForeColor = FrostyTheme.Text,
+                Height = 26, Dock = DockStyle.Top, AutoEllipsis = true };
+            var value = new Label { Text = "—", Font = FrostyTheme.StoreText(DeviceDpi).LongTitle, ForeColor = color,
+                Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+            card.Controls.AddRange([value, label]);
+            metrics.Controls.Add(card, metrics.Controls.Count, 0);
+            return value;
+        }
 
+        Controls.AddRange([layout, metrics, _toolStrip, _statusStrip]);
+        // WinForms có thể đổi kích thước cả ba khung trong cùng một lượt bố trí.
+        // Đợi bố trí ổn định rồi yêu cầu LiveCharts đo lại vùng vẽ.
+        var resize = new System.Windows.Forms.Timer { Interval = 180 };
+        resize.Tick += (_, _) =>
+        {
+            resize.Stop();
+            if (!IsDisposed && IsHandleCreated && _chartsDataBound && layout.Height > 120)
+                RecreateCharts();
+        };
+        layout.SizeChanged += (_, _) =>
+        {
+            if (IsDisposed || Disposing || !_chartsDataBound) return;
+            resize.Stop();
+            resize.Start();
+        };
+        Disposed += (_, _) => resize.Dispose();
+        Load += (_, _) =>
+        {
+            WorkspaceStyle.Heading(this, "Tổng quan", WorkspaceStyle.AdminWidth);
+            WorkspaceStyle.Toolbar(_toolStrip);
+            _lblLastUpdate.Alignment = ToolStripItemAlignment.Right;
+            metrics.Height = FrostyTheme.StorePixels(106, DeviceDpi);
+            foreach (var panel in new[] { _pnlRevenue, _pnlCcu, _pnlGenre })
+            {
+                if (panel.Tag is not Label title) continue;
+                title.SendToBack();
+                title.ForeColor = FrostyTheme.Accent;
+                title.Height = Math.Max(title.Font.Height + 8, FrostyTheme.StorePixels(28, DeviceDpi));
+            }
+        };
         this.RegisterShortcut(Keys.F5, async () => await LoadDataAsync());
-    }
-
-    private Label MakeKpiValue(Panel parent, int x, string caption)
-    {
-        var box = new Panel
-        {
-            Location = new Point(x, 10),
-            Size = new Size(282, 78),
-            BackColor = FrostyTheme.Panel,
-            Padding = new Padding(10, 8, 10, 8)
-        };
-        var cap = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 22,
-            Text = caption,
-            Font = new Font("Segoe UI", 8.5F, FontStyle.Bold),
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = FrostyTheme.Panel
-        };
-        var val = new Label
-        {
-            Dock = DockStyle.Top,
-            Height = 42,
-            Text = "—",
-            Font = new Font("Segoe UI", 16F, FontStyle.Bold),
-            ForeColor = FrostyTheme.Lime,
-            BackColor = FrostyTheme.Panel
-        };
-        box.Controls.Add(val);
-        box.Controls.Add(cap);
-        parent.Controls.Add(box);
-        return val;
     }
 
     private static void ConfigureEmptyLabel(Label label)
@@ -197,14 +206,14 @@ public class DashboardForm : Form
 
     private Panel BuildChartPanel(string title)
     {
-        var pnl = new Panel { Dock = DockStyle.Fill, Padding = new Padding(5), BackColor = Color.White };
+        var pnl = new Panel { Dock = DockStyle.Fill, Padding = new Padding(9), Margin = new Padding(4), BackColor = FrostyTheme.Panel };
         var lbl = new Label
         {
             Text = title,
             Dock = DockStyle.Top,
             Height = 25,
-            Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215)
+            Font = FrostyTheme.HeaderFont,
+            ForeColor = FrostyTheme.Accent
         };
         pnl.Controls.Add(lbl);
         pnl.Tag = lbl;
@@ -223,19 +232,20 @@ public class DashboardForm : Form
                 var revenue = await _reportService.GetRevenueByMonthAsync(12);
                 var ccu = await _reportService.GetCcuByDayAsync(7);
                 var genres = await _reportService.GetGameCountByGenreAsync();
+                if (IsDisposed || Disposing) return;
 
                 BindRevenueChart(revenue);
                 BindCcuChart(ccu);
                 BindGenreChart(genres);
                 _chartsDataBound = true;
 
-                _lblKpiRevenue.Text = FrostyTheme.FormatPrice(revenue.Sum(d => d.TotalRevenue));
-                _lblKpiCcu.Text = ccu.Count > 0 ? $"{ccu[^1].UniquePlayers:N0} người" : "0 người";
+                _lblKpiRevenue.Text = $"{revenue.Sum(d => d.TotalRevenue):N0}đ";
+                _lblKpiCcu.Text = ccu.Count > 0 ? $"{ccu[^1].PeakConcurrentPlayers:N0} người" : "0 người";
                 _lblKpiGenres.Text = $"{genres.Count} thể loại";
                 try
                 {
                     var allGames = await _gameService.GetAllVisibleAsync();
-                    _lblKpiPending.Text = $"{allGames.Count(g => g.Status == "Pending")} game chờ duyệt";
+                    _lblKpiPending.Text = $"{allGames.Count(g => g.Status == "Pending"):N0} game";
                 }
                 catch
                 {
@@ -243,10 +253,10 @@ public class DashboardForm : Form
                 }
 
                 _lblEmptyRevenue.Visible = revenue.Count == 0 || revenue.All(d => d.TotalRevenue == 0);
-                _lblEmptyCcu.Visible = ccu.Count == 0 || ccu.All(d => d.UniquePlayers == 0);
+                _lblEmptyCcu.Visible = ccu.Count == 0 || ccu.All(d => d.PeakConcurrentPlayers == 0);
                 _lblEmptyGenre.Visible = genres.Count == 0;
                 SetPanelTitle(_pnlRevenue, "Doanh thu theo tháng", _lblEmptyRevenue.Visible);
-                SetPanelTitle(_pnlCcu, "Số người chơi (CCU) 7 ngày", _lblEmptyCcu.Visible);
+                SetPanelTitle(_pnlCcu, "Đỉnh người chơi đồng thời · 7 ngày", _lblEmptyCcu.Visible);
                 SetPanelTitle(_pnlGenre, "Số game theo thể loại", _lblEmptyGenre.Visible);
 
                 _lblLastUpdate.Text = $"Cập nhật: {DateTime.Now:HH:mm:ss dd/MM/yyyy}";
@@ -314,6 +324,7 @@ public class DashboardForm : Form
     {
         var newRevenue = new CartesianChart
         {
+            AnimationsSpeed = TimeSpan.Zero,
             Dock = DockStyle.Fill,
             Series = _chartRevenue.Series,
             XAxes = _chartRevenue.XAxes,
@@ -324,6 +335,7 @@ public class DashboardForm : Form
 
         var newCcu = new CartesianChart
         {
+            AnimationsSpeed = TimeSpan.Zero,
             Dock = DockStyle.Fill,
             Series = _chartCcu.Series,
             XAxes = _chartCcu.XAxes,
@@ -334,6 +346,7 @@ public class DashboardForm : Form
 
         var newGenre = new PieChart
         {
+            AnimationsSpeed = TimeSpan.Zero,
             Dock = DockStyle.Fill,
             Series = _chartGenre.Series,
             LegendPosition = _chartGenre.LegendPosition,
@@ -357,10 +370,10 @@ public class DashboardForm : Form
     private static void EnsureChartSize(Control chart, Panel panel)
     {
         if (panel.ClientSize.Width <= 40 || panel.ClientSize.Height <= 40) return;
-        // Trừ padding panel (5px mỗi bên) và nhãn tiêu đề cao 25px ở đầu panel.
+        int titleHeight = (panel.Tag as Label)?.Height ?? 0;
         var size = new Size(
             Math.Max(120, panel.ClientSize.Width - panel.Padding.Horizontal),
-            Math.Max(100, panel.ClientSize.Height - panel.Padding.Vertical - 25));
+            Math.Max(60, panel.ClientSize.Height - panel.Padding.Vertical - titleHeight));
         // LiveCharts không tự đo lại series ở khung đầu khi kích thước không đổi (trục mặc định
         // 0–10, không có cột/đường). Đặt Size trực tiếp bị Dock=Fill nuốt mất nên phải tạm tháo
         // Dock, đổi cỡ + Refresh() đồng bộ để ép đo lại, rồi gắn Dock=Fill trở lại (T13 mục 7 —
@@ -404,7 +417,7 @@ public class DashboardForm : Form
             }
         };
 
-        var maxRevenue = data.Count == 0 ? 10d : (double)data.Max(d => d.TotalRevenue) * 1.15;
+        var maxRevenue = data.Count == 0 ? 10d : (double)data.Max(d => d.TotalRevenue) * 1.55;
         _chartRevenue.YAxes = new[]
         {
             new Axis
@@ -433,8 +446,8 @@ public class DashboardForm : Form
         {
             new LineSeries<int>
             {
-                Values = data.Select(d => d.UniquePlayers).ToArray(),
-                Name = "Người chơi",
+                Values = data.Select(d => d.PeakConcurrentPlayers).ToArray(),
+                Name = "Đỉnh CCU",
                 GeometrySize = 10,
                 LineSmoothness = 0.5,
                 Fill = new SolidColorPaint(SKColors.LightBlue.WithAlpha(60))
@@ -451,14 +464,15 @@ public class DashboardForm : Form
             }
         };
 
-        var maxCcu = data.Count == 0 ? 10d : data.Max(d => (double)d.UniquePlayers) * 1.5 + 1;
+        var maxCcu = data.Count == 0 ? 10d : data.Max(d => (double)d.PeakConcurrentPlayers) * 1.5 + 1;
         _chartCcu.YAxes = new[]
         {
             new Axis
             {
                 // T12 Bước 1 (vòng 2): MaxLimit tường minh từ dữ liệu như biểu đồ doanh thu.
                 MinLimit = 0,
-                MaxLimit = Math.Max(10, maxCcu) + 0.5,
+                MaxLimit = Math.Max(2, maxCcu) + 0.5,
+                MinStep = 1,
                 Labeler = value => value.ToString("N0"),
                 LabelsPaint = new SolidColorPaint(new SKColor(199, 213, 224)),
                 SeparatorsPaint = new SolidColorPaint(new SKColor(42, 71, 94))

@@ -16,6 +16,7 @@ public class PipeHubDbContext : DbContext
     public DbSet<Genre> Genres => Set<Genre>();
     public DbSet<Tag> Tags => Set<Tag>();
     public DbSet<Language> Languages => Set<Language>();
+    public DbSet<BuildChunk> BuildChunks => Set<BuildChunk>();
     public DbSet<GameBuild> GameBuilds => Set<GameBuild>();
     public DbSet<GameKey> GameKeys => Set<GameKey>();
     public DbSet<Order> Orders => Set<Order>();
@@ -35,10 +36,17 @@ public class PipeHubDbContext : DbContext
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<SupportTicketMessage> SupportTicketMessages => Set<SupportTicketMessage>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
+    public DbSet<InGameItem> InGameItems => Set<InGameItem>();
+    public DbSet<InGameItemSale> InGameItemSales => Set<InGameItemSale>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<BuildChunk>(chunk =>
+        {
+            chunk.HasKey(c => new { c.BuildId, c.Sequence });
+            chunk.HasOne<GameBuild>().WithMany().HasForeignKey(c => c.BuildId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PipeHubDbContext).Assembly);
 
         // SQLite (unit test) không hỗ trợ rowversion — dùng byte[] thường

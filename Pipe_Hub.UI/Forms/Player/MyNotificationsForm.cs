@@ -13,18 +13,32 @@ public class MyNotificationsForm : Form
 {
     private readonly INotificationService _notificationService;
 
-    private FlowLayoutPanel _flow = null!;
+    private Panel _flow = null!;
     private Panel _emptyPanel = null!;
     private FlowLayoutPanel _emptyFlow = null!;
     private StatusStrip _statusStrip = null!;
     private ToolStripStatusLabel _lblCount = null!;
 
+    private readonly TextBox _filter = new()
+    {
+        Dock = DockStyle.Right, Width = 300, PlaceholderText = "Tìm trong thông báo",
+        BackColor = FrostyTheme.StoreSearch, ForeColor = FrostyTheme.Text, BorderStyle = BorderStyle.FixedSingle,
+        Font = FrostyTheme.BodyFont
+    };
+    private int _version;
+    private IReadOnlyList<LogEntryDto> _notifications = [];
     private readonly List<Panel> _cards = new();
 
     public MyNotificationsForm(INotificationService notificationService)
     {
         _notificationService = notificationService;
         InitializeComponents();
+        Load += (_, _) =>
+        {
+            var count = WorkspaceStyle.Heading(this, Text, 1000);
+            count.Text = _lblCount.Text;
+            _lblCount.TextChanged += (_, _) => count.Text = _lblCount.Text;
+        };
         Load += async (s, e) => await LoadAsync();
     }
 
@@ -38,23 +52,24 @@ public class MyNotificationsForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
 
         // Nút Làm mới dùng FrostyButton của theme (trước đây là ToolStripButton bị theme làm hiện chữ trơn).
-        var topPanel = new Panel { Dock = DockStyle.Top, Height = 38, BackColor = FrostyTheme.Panel };
-        var btnRefresh = new FrostyButton { Text = "Làm mới", Size = new Size(110, 28), Location = new Point(8, 5) };
+        var topPanel = new Panel { Dock = DockStyle.Top, Height = 50, Padding = new Padding(10, 7, 10, 7),
+            Tag = FrostyTheme.StoreStyled, BackColor = FrostyTheme.SearchToolbar };
+        var btnRefresh = new FrostyButton(secondary: true) { Text = "Làm mới", Width = 116, Dock = DockStyle.Left };
         btnRefresh.Click += async (s, e) => await LoadAsync();
         topPanel.Controls.Add(btnRefresh);
+        topPanel.Controls.Add(_filter);
+        _filter.TextChanged += (_, _) => RenderNotifications();
+        this.RegisterShortcut(Keys.Control | Keys.F, () => _filter.Focus());
 
         _emptyPanel = BuildEmptyPanel();
 
-        _flow = new FlowLayoutPanel
+        _flow = new Panel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
             AutoScroll = true,
             BackColor = FrostyTheme.Page,
             Padding = new Padding(14)
         };
-        _flow.Resize += (s, e) => LayoutCards();
         DarkScrollPanel.ApplyDarkScrollTheme(_flow);
 
         // T14 mục 1: chỉ giữ StatusStrip của MainForm.
@@ -90,14 +105,21 @@ public class MyNotificationsForm : Form
         };
         var lbl = new Label
         {
-            Text = "Chưa có thông báo nào.\nHãy khám phá cửa hàng để không bỏ lỡ ưu đãi.",
+            Text = "Bạn chưa có thông báo mới", Font = FrostyTheme.SectionTitleFont,
             AutoSize = true,
             TextAlign = ContentAlignment.MiddleCenter,
             ForeColor = FrostyTheme.TextMuted,
             Margin = new Padding(0, 0, 0, 12)
         };
-        var btnStore = new FrostyButton(primary: true) { Text = "Về cửa hàng", Size = new Size(160, 34) };
-        btnStore.Click += (s, e) => TryOpenStorefront();
+        var btnStore = new FrostyButton(secondary: true) { Text = "Về trang chính", Size = new Size(252, 38) };
+        btnStore.Click += (_, _) =>
+        {
+            if (_filter.TextLength > 0) _filter.Clear();
+            else OpenHome();
+        };
+        lbl.AutoSize = false;
+        lbl.Size = new Size(252, 68);
+        lbl.Margin = btnStore.Margin = Padding.Empty;
         flow.Controls.Add(lbl);
         flow.Controls.Add(btnStore);
         _emptyFlow = flow;
@@ -111,13 +133,13 @@ public class MyNotificationsForm : Form
         return panel;
     }
 
-    private void TryOpenStorefront()
+    private void OpenHome()
     {
         for (Control? c = this; c is not null; c = c.Parent)
         {
             if (c is Pipe_Hub.UI.Forms.Main.MainForm main)
             {
-                main.OpenStorefrontPage();
+                main.OpenRoleHome();
                 return;
             }
         }
@@ -126,11 +148,24 @@ public class MyNotificationsForm : Form
 
     private async Task LoadAsync()
     {
+        int version = ++_version;
         await this.RunSafeAsync(async () =>
         {
             var items = await _notificationService.GetForUserAsync(50);
+            if (IsDisposed || version != _version) return;
+            _notifications = items.ToList();
+            RenderNotifications();
+        });
+    }
 
-            _flow.SuspendLayout();
+    private void RenderNotifications()
+    {
+        var term = StoreSearch.Normalize(_filter.Text);
+        var items = _notifications.Where(n => term.Length == 0 ||
+            StoreSearch.Normalize($"{n.Action} {n.Details}").Contains(term)).ToList();
+        _flow.SuspendLayout();
+        try
+        {
             foreach (var card in _cards) card.Dispose();
             _cards.Clear();
             _flow.Controls.Clear();
@@ -139,29 +174,28 @@ public class MyNotificationsForm : Form
             _emptyPanel.Visible = items.Count == 0;
             if (_emptyPanel.Visible)
             {
-                // Hiện panel không phát sinh Resize nên tự căn giữa khối trống.
+                _emptyFlow.Controls[0].Text = _filter.TextLength == 0 ? "Bạn chưa có thông báo mới" : "Không tìm thấy thông báo";
+                _emptyFlow.Controls[1].Text = _filter.TextLength == 0 ? "Về trang chính" : "Xóa từ khóa";
                 _emptyFlow.Location = new Point(
                     Math.Max(0, (_emptyPanel.ClientSize.Width - _emptyFlow.Width) / 2),
                     Math.Max(0, (_emptyPanel.ClientSize.Height - _emptyFlow.Height) / 2));
             }
-            foreach (var item in items)
+            foreach (var item in items.AsEnumerable().Reverse())
             {
                 _flow.Controls.Add(BuildCard(item));
             }
 
-            _flow.ResumeLayout();
-            LayoutCards();
             _lblCount.Text = $"{items.Count} thông báo";
-        });
+        }
+        finally { _flow.ResumeLayout(true); }
     }
 
     private Panel BuildCard(LogEntryDto item)
     {
         var card = new Panel
         {
-            Height = 56,
-            Margin = new Padding(0, 0, 0, 6),
-            BackColor = FrostyTheme.Panel,
+            Height = 56, Dock = DockStyle.Top,
+            BackColor = FrostyTheme.PanelSoft,
             Padding = new Padding(10, 6, 10, 6)
         };
 
@@ -183,8 +217,8 @@ public class MyNotificationsForm : Form
             Location = new Point(34, 8),
             Size = new Size(680, 40),
             ForeColor = FrostyTheme.Text,
-            BackColor = FrostyTheme.Panel,
-            AutoEllipsis = true,
+            BackColor = FrostyTheme.PanelSoft,
+            AutoEllipsis = true, UseMnemonic = false,
             Text = !string.IsNullOrWhiteSpace(item.Details) ? item.Details : item.Action
         };
 
@@ -195,32 +229,43 @@ public class MyNotificationsForm : Form
             Size = new Size(140, 20),
             TextAlign = ContentAlignment.TopRight,
             ForeColor = FrostyTheme.TextMuted,
-            BackColor = FrostyTheme.Panel,
+            BackColor = FrostyTheme.PanelSoft,
             Text = RelativeTime(item.CreatedAt.ToLocalTime())
         };
 
         card.Controls.AddRange(new Control[] { dot, text, time });
-        card.Tag = time;
+        if (item.EntityId is int id && item.EntityName is "Game" or "GameBuild" or "Order" && TopLevelControl is Main.MainForm main)
+        {
+            var open = new FrostyButton(secondary: true)
+            {
+                Text = item.EntityName == "GameBuild" ? "Phát hành" : item.EntityName == "Game" ? "Mở game" : "Xem đơn",
+                Font = FrostyTheme.StoreText(DeviceDpi).Body
+            };
+            open.Click += (_, _) => main.OpenNotificationTarget(item.EntityName, id);
+            card.Controls.Add(open);
+        }
+        int Px(int n) => FrostyTheme.StorePixels(n, DeviceDpi);
+        void Fit()
+        {
+            int width = card.ClientSize.Width;
+            if (width < Px(280)) return;
+            int timeWidth = Px(148);
+            int contentWidth = Math.Max(Px(100), width - timeWidth - Px(60));
+            int textHeight = text.GetPreferredSize(new Size(contentWidth, 0)).Height;
+            card.Height = Math.Max(Px(card.Controls.Count > 3 ? 84 : 64), textHeight + Px(22));
+            time.SetBounds(width - timeWidth - Px(10), Px(8), timeWidth, time.Font.Height + Px(8));
+            text.SetBounds(Px(36), Px(8), contentWidth, card.Height - Px(16));
+            if (card.Controls.Count > 3)
+                card.Controls[3].SetBounds(time.Left, card.Height - Px(42), timeWidth, Px(34));
+        }
+        card.Resize += (_, _) => Fit();
+        card.Paint += (_, e) =>
+        {
+            using var brush = new SolidBrush(FrostyTheme.Page);
+            e.Graphics.FillRectangle(brush, 0, card.Height - Px(5), card.Width, Px(5));
+        };
         _cards.Add(card);
         return card;
-    }
-
-    private void LayoutCards()
-    {
-        if (_flow is null || _cards.Count == 0) return;
-        var width = Math.Max(320, _flow.ClientSize.Width - 28);
-        foreach (var card in _cards)
-        {
-            card.Width = width;
-            if (card.Tag is Label timeLabel)
-            {
-                timeLabel.Location = new Point(width - 150, 14);
-            }
-            if (card.Controls.Count > 1 && card.Controls[1] is Label textLabel)
-            {
-                textLabel.Width = Math.Max(200, width - 190);
-            }
-        }
     }
 
     private static string RelativeTime(DateTime localTime)

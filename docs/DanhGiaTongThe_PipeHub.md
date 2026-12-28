@@ -22,7 +22,7 @@ Solution `Pipe_Hub.slnx` gồm 4 project, phân tầng UI / BLL / DAL + Tests:
 
 | Project | Vai trò | Công nghệ chính |
 |---|---|---|
-| `Pipe_Hub.UI` (WinExe, net10.0-windows) | Giao diện WinForms: Forms, Controls tự vẽ, Helpers | LiveCharts2, GMap.NET, WebView2 (xem trailer), Serilog |
+| `Pipe_Hub.UI` (WinExe, net10.0-windows10.0.19041.0) | Giao diện WinForms, biểu mẫu và điều khiển tự vẽ | LiveCharts2, WebView2 (xem trailer), Serilog |
 | `Pipe_Hub.BLL` (net10.0) | Nghiệp vụ: Services, DTO, Mapping, Security, Payments, Reports | BCrypt.Net, ClosedXML, QuestPDF, MailKit/MimeKit, QRCoder, RestSharp, VNPay Sandbox |
 | `Pipe_Hub.DAL` (net10.0) | Dữ liệu: Entities, Configurations, Migrations, Repositories, ADO.NET thuần | EF Core SqlServer, Microsoft.Data.SqlClient |
 | `Pipe_Hub.Tests` | Kiểm thử dịch vụ (xUnit + NSubstitute + EF Sqlite in-memory) | coverlet |
@@ -110,8 +110,7 @@ Lưu ý khi chạy thử tự động/kiểm tra giao diện:
   VietQR (tạo đơn Pending chờ chuyển khoản — mã QR hiển thị ở bản web Pipe_Web).
 - **Ví:** nạp tiền qua yêu cầu chờ Admin duyệt (hoặc cổng VNPay sandbox), lịch sử giao dịch.
 - **Thư viện:** game đã sở hữu (từ đơn Completed) + playtime; tab con Wishlist.
-- **Wishlist, Lịch sử đơn hàng, Hồ sơ cá nhân, Thành tích cá nhân, Bản đồ cộng đồng**
-  (marker người chơi theo tọa độ seed).
+- **Wishlist, Lịch sử đơn hàng, Hồ sơ cá nhân và Thành tích cá nhân.**
 - **Hỗ trợ:** tạo ticket (danh mục, mã đơn, đính kèm ảnh JPG/PNG/WebP ≤ 5MB), timeline
   trao đổi với Admin, thông báo trong app.
 - **Trợ lý ảo (Chat)** và **AI Check cấu hình PC:** quét CPU/GPU/RAM thật của máy bằng
@@ -132,7 +131,7 @@ Lưu ý khi chạy thử tự động/kiểm tra giao diện:
 - Quản lý game (CRUD + gửi duyệt), Bản phát hành (build/channel), Cấu hình giá
   (giá gốc/giá sale theo lịch), Sinh key (ngẫu nhiên, Import/Export CSV, xem QR),
   Trang game (mô tả/ảnh bìa), Thành tích, Thanh toán Marketing qua VNPay,
-  Bản đồ người chơi (GMap.NET), Dashboard và Báo cáo doanh thu của nhà phát hành.
+  Dashboard và Báo cáo doanh thu của nhà phát hành.
 
 ## 7. Luồng nghiệp vụ đáng chú ý
 
@@ -151,7 +150,7 @@ Lưu ý khi chạy thử tự động/kiểm tra giao diện:
 
 | Chương | Minh chứng trong code |
 |---|---|
-| Ch.1 Kiến trúc/NuGet | Solution UI/BLL/DAL/Tests; nhiều gói NuGet (EF Core, ClosedXML, QuestPDF, LiveCharts, GMap, WebView2, MailKit…) |
+| Ch.1 Kiến trúc/NuGet | Solution UI/BLL/DAL/Tests dùng các gói NuGet như EF Core, ClosedXML, QuestPDF, LiveCharts, WebView2 và MailKit. |
 | Ch.2 OOP/LINQ/async | Interface + service từng nghiệp vụ, `BaseCrudForm` trừu tượng, DTO dạng record, `Result<T>`, truy vấn async (`ToListAsync`, `SaveChangesAsync`), LINQ lọc/sort/thống kê |
 | Ch.3 Controls/MDI·Tab/ DPI | MenuStrip theo vai trò, DataGridView binding dữ liệu thật, ≥8 loại control (Button, TextBox, ComboBox, ListBox, RadioButton, CheckBox, PictureBox, FlowLayoutPanel, TabControl con, WebView2…), AutoScaleMode Dpi/PerMonitorV2 |
 | Ch.4 Event/Validation | ErrorProvider + SafeTextBox, tìm kiếm realtime có debounce 300ms, phím tắt Ctrl+F/Ctrl+S/Ctrl+L/Ctrl+W/F5, double-click mở chi tiết, data binding hai chiều ở các form nhập |

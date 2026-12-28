@@ -49,7 +49,7 @@ public class GameService : IGameService
             // Không lọc
         }
         // Publisher chỉ thấy game của mình + game Approved của người khác
-        else if (_currentUser.IsPublisher && _currentUser.UserId.HasValue)
+        else if (_currentUser.HasPublisherAccess && !_currentUser.CanPublish && _currentUser.UserId.HasValue)
         {
             var myId = _currentUser.UserId.Value;
             query = query.Where(g => g.PublisherId == myId || g.Status == GameStatus.Approved);
@@ -82,7 +82,7 @@ public class GameService : IGameService
             // Không lọc
         }
         // Publisher thấy game của mình + game Approved của người khác
-        else if (_currentUser.IsPublisher && _currentUser.UserId.HasValue)
+        else if (_currentUser.HasPublisherAccess && !_currentUser.CanPublish && _currentUser.UserId.HasValue)
         {
             var myId = _currentUser.UserId.Value;
             query = query.Where(g => g.PublisherId == myId || g.Status == GameStatus.Approved);
@@ -100,12 +100,16 @@ public class GameService : IGameService
             throw new AppException($"Không tìm thấy game với Id = {id}.");
         }
 
-        return game.ToDto();
+        var available = await context.GameKeys.CountAsync(k =>
+            k.GameId == id && k.Status == KeyStatus.Available && k.OrderId == null);
+        var pending = _currentUser.HasPlayerAccess && await context.OrderItems.AnyAsync(i =>
+            i.GameId == id && i.Order.UserId == _currentUser.UserId && i.Order.Status == OrderStatus.Pending);
+        return game.ToDto() with { AvailableKeys = available, HasPendingOrder = pending };
     }
 
     public async Task<IReadOnlyList<GameDto>> GetByPublisherAsync(int publisherId)
     {
-        if (_currentUser.IsPublisher && _currentUser.UserId != publisherId)
+        if (_currentUser.HasPublisherAccess && _currentUser.UserId != publisherId)
         {
             throw new AppException("Bạn không có quyền xem game của nhà phát hành khác.");
         }
@@ -120,17 +124,61 @@ public class GameService : IGameService
             .Include(g => g.Languages)
             .Where(g => g.PublisherId == publisherId && !g.IsDeleted);
 
-        // Player chỉ thấy game đã duyệt của publisher này
-        if (_currentUser.IsPlayer)
+        if (!_currentUser.HasPublisherAccess && !_currentUser.IsAdmin)
         {
-            query = query.Where(g => g.Status == GameStatus.Approved);
+            var visible = await query.Where(g => g.Status == GameStatus.Approved)
+                .OrderByDescending(g => g.CreatedAt).ToListAsync();
+            return visible.Select(g => g.ToDto()).ToList();
         }
 
-        var games = await query
-            .OrderByDescending(g => g.CreatedAt)
-            .ToListAsync();
+        return await ManagementRowsAsync(context, query, publisherId);
+    }
 
-        return games.Select(g => g.ToDto()).ToList();
+    public async Task<IReadOnlyList<GameDto>> GetManagedGamesAsync()
+    {
+        if (!_currentUser.IsAdmin) throw new AppException("Chỉ Admin được quản lý toàn bộ game.");
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Games.AsNoTracking().Include(g => g.Publisher).Include(g => g.Genres)
+            .Where(g => !g.IsDeleted);
+        return await ManagementRowsAsync(context, query, null);
+    }
+
+    public async Task<IReadOnlyList<GameDto>> GetPendingAsync()
+    {
+        if (!_currentUser.IsAdmin) throw new AppException("Chỉ quản trị viên được xem danh sách chờ duyệt.");
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var query = context.Games.AsNoTracking().Include(g => g.Publisher).Include(g => g.Genres)
+            .Where(g => !g.IsDeleted && g.Status == GameStatus.Pending);
+        return await ManagementRowsAsync(context, query, null);
+    }
+
+    private static async Task<IReadOnlyList<GameDto>> ManagementRowsAsync(
+        PipeHubDbContext context, IQueryable<Game> query, int? publisherId)
+    {
+        var games = await query.AsSplitQuery().OrderByDescending(g => g.UpdatedAt ?? g.CreatedAt).ToListAsync();
+        if (games.Count == 0) return Array.Empty<GameDto>();
+        var ids = games.Select(g => g.Id).ToArray();
+        var stock = await context.GameKeys
+            .Where(k => ids.Contains(k.GameId) && k.Status == KeyStatus.Available && k.OrderId == null)
+            .GroupBy(k => k.GameId).Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Id, x => x.Count);
+        var feedback = new Dictionary<int, string?>();
+        if (publisherId.HasValue)
+        {
+            var rejected = games.Where(g => g.Status == GameStatus.Rejected).Select(g => g.Id).ToArray();
+            if (rejected.Length > 0)
+                feedback = await context.LogEntries
+                    .Where(l => l.UserId == publisherId && l.Action == "Notification:GameRejected"
+                        && l.EntityId.HasValue && rejected.Contains(l.EntityId.Value))
+                    .GroupBy(l => l.EntityId!.Value)
+                    .Select(g => new { Id = g.Key, Text = g.OrderByDescending(l => l.Id).First().Details })
+                    .ToDictionaryAsync(x => x.Id, x => x.Text);
+        }
+        return games.Select(g => g.ToDto() with
+        {
+            AvailableKeys = stock.GetValueOrDefault(g.Id),
+            ReviewFeedback = feedback.GetValueOrDefault(g.Id)
+        }).ToList();
     }
 
     public async Task<Result<GameDto>> CreateAsync(string title, decimal price, string? description)
@@ -155,7 +203,7 @@ public class GameService : IGameService
             throw new AppException("Bạn chưa đăng nhập.");
         }
 
-        if (!_currentUser.IsPublisher && !_currentUser.IsAdmin)
+        if (!_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Publisher mới được tạo game.");
         }
@@ -214,15 +262,18 @@ public class GameService : IGameService
         }
 
         // Chặn Player
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền thao tác.");
         }
         // Chặn Publisher sửa game người khác
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền thao tác trên game này.");
         }
+
+        if (game.Status == GameStatus.Pending) return Result<GameDto>.Failure("Game đang chờ duyệt, chưa thể sửa.");
+        if (title.Trim().Length > 200) return Result<GameDto>.Failure("Tên game tối đa 200 ký tự.");
 
         // Giá gốc mới phải lớn hơn giá sale đang áp dụng
         if (game.SalePrice.HasValue && price <= game.SalePrice.Value)
@@ -258,7 +309,7 @@ public class GameService : IGameService
         }
 
         // Chặn Player
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền thao tác.");
         }
@@ -305,10 +356,12 @@ public class GameService : IGameService
         }
 
         // Chặn Publisher sửa game người khác
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền thao tác trên game này.");
         }
+
+        if (game.Status == GameStatus.Pending) return Result.Failure("Game đang chờ duyệt, chưa thể sửa.");
 
         game.Price = price;
         game.SalePrice = salePrice;
@@ -339,7 +392,7 @@ public class GameService : IGameService
         }
 
         // Chặn Player
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền thao tác.");
         }
@@ -376,10 +429,12 @@ public class GameService : IGameService
         }
 
         // Chặn Publisher sửa game người khác
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền thao tác trên game này.");
         }
+
+        if (game.Status == GameStatus.Pending) return Result.Failure("Game đang chờ duyệt, chưa thể sửa.");
 
         game.Description = description?.Trim();
         game.CoverImagePath = normalizedCover;
@@ -411,12 +466,12 @@ public class GameService : IGameService
         }
 
         // Chặn Player
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.HasPublisherAccess)
         {
-            throw new AppException("Chỉ Admin hoặc Publisher mới có quyền thao tác.");
+            throw new AppException("Chỉ Publisher mới được gửi game để duyệt.");
         }
         // Chặn Publisher sửa game người khác
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền thao tác trên game này.");
         }
@@ -440,71 +495,36 @@ public class GameService : IGameService
         return Result.Success();
     }
 
-    public async Task<Result> ApproveAsync(int gameId)
+    public Task<Result> ApproveAsync(int gameId) => ReviewAsync(gameId, true, null);
+
+    public Task<Result> RejectAsync(int gameId, string reason) => ReviewAsync(gameId, false, reason);
+
+    private async Task<Result> ReviewAsync(int gameId, bool approve, string? reason)
     {
-        if (!_currentUser.IsAdmin)
-        {
-            throw new AppException("Chỉ Admin mới được duyệt game.");
-        }
+        if (!_currentUser.IsAdmin) throw new AppException("Chỉ quản trị viên mới được duyệt game.");
+        if (!approve && (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 300))
+            return Result.Failure("Nhập lý do từ chối từ 1 đến 300 ký tự.");
 
         await using var context = await _contextFactory.CreateDbContextAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync();
+        var status = approve ? GameStatus.Approved : GameStatus.Rejected;
+        var now = DateTime.UtcNow;
+        var changed = await context.Games
+            .Where(g => g.Id == gameId && !g.IsDeleted && g.Status == GameStatus.Pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.Status, status).SetProperty(g => g.UpdatedAt, now));
+        if (changed != 1) return Result.Failure("Game đã được xử lý hoặc không còn trong danh sách chờ duyệt.");
 
-        var game = await context.Games.FirstOrDefaultAsync(g => g.Id == gameId && !g.IsDeleted);
-        if (game is null)
+        var game = await context.Games.Where(g => g.Id == gameId).Select(g => new { g.Title, g.PublisherId }).SingleAsync();
+        var message = approve ? $"Đã duyệt “{game.Title}”. Game đã có trên cửa hàng."
+            : $"Từ chối “{game.Title}” — {reason!.Trim()}";
+        context.LogEntries.Add(new LogEntry
         {
-            throw new AppException($"Không tìm thấy game với Id = {gameId}.");
-        }
-
-        if (game.Status != GameStatus.Pending)
-        {
-            return Result.Failure($"Chỉ duyệt được game đang Pending. Game hiện tại: {game.Status}.");
-        }
-
-        game.Status = GameStatus.Approved;
-        game.UpdatedAt = DateTime.UtcNow;
+            UserId = game.PublisherId, EntityName = nameof(Game), EntityId = gameId,
+            Action = $"Notification:Game{status}", Details = message, CreatedAt = now
+        });
         await context.SaveChangesAsync();
-
-        _ = _logService.WriteAsync(
-            action: "ApproveGame",
-            details: $"Duyệt game '{game.Title}' (Id={game.Id})",
-            userId: _currentUser.UserId,
-            entityName: nameof(Game),
-            entityId: game.Id);
-
-        return Result.Success();
-    }
-
-    public async Task<Result> RejectAsync(int gameId)
-    {
-        if (!_currentUser.IsAdmin)
-        {
-            throw new AppException("Chỉ Admin mới được từ chối game.");
-        }
-
-        await using var context = await _contextFactory.CreateDbContextAsync();
-
-        var game = await context.Games.FirstOrDefaultAsync(g => g.Id == gameId && !g.IsDeleted);
-        if (game is null)
-        {
-            throw new AppException($"Không tìm thấy game với Id = {gameId}.");
-        }
-
-        if (game.Status != GameStatus.Pending)
-        {
-            return Result.Failure($"Chỉ từ chối được game đang Pending. Game hiện tại: {game.Status}.");
-        }
-
-        game.Status = GameStatus.Rejected;
-        game.UpdatedAt = DateTime.UtcNow;
-        await context.SaveChangesAsync();
-
-        _ = _logService.WriteAsync(
-            action: "RejectGame",
-            details: $"Từ chối game '{game.Title}' (Id={game.Id})",
-            userId: _currentUser.UserId,
-            entityName: nameof(Game),
-            entityId: game.Id);
-
+        await transaction.CommitAsync();
+        _ = _logService.WriteAsync(approve ? "ApproveGame" : "RejectGame", message, _currentUser.UserId, nameof(Game), gameId);
         return Result.Success();
     }
 
@@ -519,12 +539,12 @@ public class GameService : IGameService
         }
 
         // Chặn Player
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
         {
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền thao tác.");
         }
         // Chặn Publisher sửa game người khác
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
         {
             throw new AppException("Bạn không có quyền thao tác trên game này.");
         }

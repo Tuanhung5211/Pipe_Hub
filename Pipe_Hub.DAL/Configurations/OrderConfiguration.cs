@@ -20,7 +20,10 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
             .HasPrecision(18, 2);
 
         builder.Property(o => o.Status)
+            .IsConcurrencyToken()
             .HasConversion<int>();
+
+        builder.Property(o => o.PaymentMethod).HasMaxLength(20);
 
         builder.Property(o => o.Note)
             .HasMaxLength(500);

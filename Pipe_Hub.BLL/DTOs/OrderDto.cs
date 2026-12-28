@@ -9,6 +9,7 @@ public record OrderDto
     public decimal TotalAmount { get; init; }
     public string Status { get; init; } = string.Empty;
     public string? Note { get; init; }
+    public string? PaymentMethod { get; init; }
     public DateTime CreatedAt { get; init; }
     public IReadOnlyList<OrderItemDto> Items { get; init; } = new List<OrderItemDto>();
     public IReadOnlyList<string> GameKeys { get; init; } = new List<string>();

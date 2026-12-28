@@ -67,6 +67,36 @@ public sealed class PriceBlock : UserControl
         Controls.Add(row);
     }
 
+    // Trang chi tiết đặt mã giảm giá bên trái, hai giá xếp chồng trong thanh thanh toán.
+    internal void LayoutCheckout(int height)
+    {
+        var fonts = FrostyTheme.StoreText(DeviceDpi);
+        if (_row.Parent == this)
+        {
+            Controls.AddRange([_lblDiscount, _lblOriginal, _lblPrice]);
+            _row.Visible = false;
+            BackColor = FrostyTheme.StorePrice;
+            foreach (var label in new[] { _lblDiscount, _lblOriginal, _lblPrice })
+                label.AutoSize = false;
+        }
+        _lblOriginal.Font = fonts.OldPrice;
+        _lblDiscount.Font = fonts.Price;
+        _lblPrice.Font = fonts.Nav;
+        _lblPrice.ForeColor = FrostyTheme.StoreWhite;
+        _lblOriginal.TextAlign = _lblPrice.TextAlign = ContentAlignment.MiddleRight;
+        _lblDiscount.TextAlign = ContentAlignment.MiddleCenter;
+        int discountW = _onSale ? TextRenderer.MeasureText(_lblDiscount.Text, fonts.Price).Width + 12 : 0;
+        int priceW = Math.Max(TextRenderer.MeasureText(_lblPrice.Text, fonts.Nav).Width,
+            _onSale ? TextRenderer.MeasureText(_lblOriginal.Text, fonts.OldPrice).Width : 0) + 6;
+        int oldH = _onSale ? fonts.OldPrice.Height : 0;
+        SetBounds(2, 2, discountW + priceW + 6, height);
+        _lblDiscount.SetBounds(0, 0, discountW, height);
+        _lblOriginal.SetBounds(discountW, 0, priceW, oldH);
+        _lblPrice.SetBounds(discountW, oldH, priceW, height - oldH);
+    }
+
+    private bool _onSale;
+
     /// <summary>Bề rộng nội dung thật sau khi đặt giá (đo bằng TextRenderer) — T10 Bước 2.</summary>
     public int ContentWidth
     {
@@ -92,6 +122,7 @@ public sealed class PriceBlock : UserControl
         var onSale = price > 0 && salePrice.HasValue && salePrice.Value < price;
         var effective = onSale ? salePrice!.Value : price;
 
+        _onSale = onSale && effective > 0;
         if (effective <= 0)
         {
             _lblDiscount.Visible = false;

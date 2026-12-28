@@ -5,7 +5,12 @@ public record RevenueByMonthDto
 {
     public int Year { get; init; }
     public int Month { get; init; }
-    public decimal TotalRevenue { get; init; }
+    /// <summary>Doanh thu bán game (Order Completed).</summary>
+    public decimal GameRevenue { get; init; }
+    /// <summary>Doanh thu bán vật phẩm trong game (InGameItemSale).</summary>
+    public decimal ItemRevenue { get; init; }
+    /// <summary>Tổng doanh thu = bán game + bán vật phẩm trong game.</summary>
+    public decimal TotalRevenue => GameRevenue + ItemRevenue;
     public string Label => $"{Month:D2}/{Year}";
 }
 
@@ -14,6 +19,7 @@ public record CcuByDayDto
 {
     public DateTime Date { get; init; }
     public int UniquePlayers { get; init; }
+    public int PeakConcurrentPlayers { get; init; }
     public string Label => Date.ToString("dd/MM");
 }
 

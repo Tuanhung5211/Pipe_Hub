@@ -18,11 +18,11 @@ public static class UserMapping
             Email = user.Email,
             FullName = user.FullName,
             Country = user.Country,
-            Latitude = user.Latitude,
-            Longitude = user.Longitude,
             IsActive = user.IsActive,
+            DeletedAt = user.DeletedAt,
             RoleId = user.RoleId,
             RoleName = user.Role?.Name ?? string.Empty,
+            CanPublish = user.CanPublish,
             CreatedAt = user.CreatedAt
         };
     }

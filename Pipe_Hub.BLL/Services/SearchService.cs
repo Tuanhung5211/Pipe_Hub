@@ -136,7 +136,7 @@ public class SearchService : ISearchService
 
         if (!_currentUser.IsAdmin)
         {
-            if (_currentUser.IsPublisher && _currentUser.UserId.HasValue)
+            if (_currentUser.HasPublisherAccess && !_currentUser.CanPublish && _currentUser.UserId.HasValue)
             {
                 var myId = _currentUser.UserId.Value;
                 query = query.Where(g => g.PublisherId == myId || g.Status == GameStatus.Approved);

@@ -39,8 +39,11 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IWishlistService, WishlistService>();
         services.AddTransient<ILibraryService, LibraryService>();
         services.AddTransient<IUserService, UserService>();
+        if (configuration["PipeHub:DemoPayments"] == "true")
+            services.AddSingleton(DemoPayments.ForLocalDatabase(connectionString));
         services.AddTransient<ICartService, CartService>();
         services.AddTransient<ISearchService, SearchService>();
+        services.AddTransient<IInGameItemService, InGameItemService>();
 
         // ===== Services nhóm Admin (Transient) =====
         services.AddTransient<IUserManagementService, UserManagementService>();
@@ -50,6 +53,7 @@ public static class ServiceCollectionExtensions
 
         // ===== Services nhóm Publisher (Transient) =====
         services.AddTransient<IBuildService, BuildService>();
+        services.AddTransient<IGamePackageService, GamePackageService>();
         services.AddTransient<ICsvKeyImporter, CsvKeyImporter>();
         services.AddTransient<ICsvKeyExporter, CsvKeyExporter>();
         services.AddTransient<IAchievementService, AchievementService>();

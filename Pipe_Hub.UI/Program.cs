@@ -80,6 +80,7 @@ internal static class Program
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.UserEditForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.CategoryForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.ApprovalForm>();
+                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.PackageApprovalForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.TopUpApprovalForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Publisher.GameManagementForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Publisher.BuildForm>();
@@ -89,14 +90,11 @@ internal static class Program
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.LogViewerForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.SystemConfigForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Admin.NotificationForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.PublisherReportForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Publisher.AchievementForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Publisher.MarketingPaymentForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.DashboardForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.ReportForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.ChatForm>();
                     services.AddTransient<Pipe_Hub.UI.Forms.Shared.ControlsDemoForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.MapForm>();
                 })
                 .Build();
 

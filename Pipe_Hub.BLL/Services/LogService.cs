@@ -63,13 +63,13 @@ public class LogService : ILogService
         return entries.Select(e => e.ToDto()).ToList();
     }
 
-    public async Task<List<LogEntryDto>> GetByUserAsync(int userId, int count = 50)
+    public async Task<List<LogEntryDto>> GetByUserAsync(int userId, int count = 50, string? actionPrefix = null)
     {
         await using var context = await _contextFactory.CreateDbContextAsync();
 
         var entries = await context.LogEntries
             .Include(l => l.User)
-            .Where(l => l.UserId == userId)
+            .Where(l => l.UserId == userId && (actionPrefix == null || l.Action.StartsWith(actionPrefix)))
             .OrderByDescending(l => l.CreatedAt)
             .Take(count)
             .ToListAsync();

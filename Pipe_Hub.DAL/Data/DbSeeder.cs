@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -42,9 +43,9 @@ public static class DbSeeder
             var admin = new User { Username = "admin", Email = "admin@pipehub.local", PasswordHash = adminPasswordHash, FullName = "System Administrator", RoleId = roleAdmin.Id, IsActive = true, Country = "Vietnam" };
             var pub1 = new User { Username = "publisher1", Email = "pub1@pipehub.local", PasswordHash = userPasswordHash, FullName = "Nhà phát hành Alpha", RoleId = rolePublisher.Id, IsActive = true, Country = "Vietnam" };
             var pub2 = new User { Username = "publisher2", Email = "pub2@pipehub.local", PasswordHash = userPasswordHash, FullName = "Nhà phát hành Beta", RoleId = rolePublisher.Id, IsActive = true, Country = "Japan" };
-            var player1 = new User { Username = "player1", Email = "player1@pipehub.local", PasswordHash = userPasswordHash, FullName = "Người chơi Một", RoleId = rolePlayer.Id, IsActive = true, Country = "Vietnam", Latitude = 21.0285, Longitude = 105.8542 };
-            var player2 = new User { Username = "player2", Email = "player2@pipehub.local", PasswordHash = userPasswordHash, FullName = "Người chơi Hai", RoleId = rolePlayer.Id, IsActive = true, Country = "Vietnam", Latitude = 10.8231, Longitude = 106.6297 };
-            var player3 = new User { Username = "player3", Email = "player3@pipehub.local", PasswordHash = userPasswordHash, FullName = "Người chơi Ba", RoleId = rolePlayer.Id, IsActive = true, Country = "United States", Latitude = 40.7128, Longitude = -74.0060 };
+            var player1 = new User { Username = "player1", Email = "player1@pipehub.local", PasswordHash = userPasswordHash, FullName = "Người chơi Một", RoleId = rolePlayer.Id, IsActive = true, Country = "Vietnam" };
+            var player2 = new User { Username = "player2", Email = "player2@pipehub.local", PasswordHash = userPasswordHash, FullName = "Người chơi Hai", RoleId = rolePlayer.Id, IsActive = true, Country = "Vietnam" };
+            var player3 = new User { Username = "player3", Email = "player3@pipehub.local", PasswordHash = userPasswordHash, FullName = "Người chơi Ba", RoleId = rolePlayer.Id, IsActive = true, Country = "United States" };
 
             context.Users.AddRange(admin, pub1, pub2, player1, player2, player3);
             await context.SaveChangesAsync();
@@ -399,6 +400,50 @@ public static class DbSeeder
     }
 
     /// <summary>
+    /// Bổ sung thông tin cho game seed mẫu (không có FrostyKey, không có nguồn dữ liệu Steam):
+    /// - SystemRequirementsJson dùng lại hàm cấu hình demo có sẵn của DbSeeder;
+    /// - CapsuleTagsJson lấy từ Tags/Genres đã gắn trong DB.
+    /// Không bịa Ngày phát hành / Nền tảng / ảnh bìa / ảnh chụp / trailer — những ô này
+    /// vẫn để trống cho tới khi có nguồn thật (UI tự ẩn dòng thiếu).
+    /// Idempotent: chỉ điền ô đang trống.
+    /// </summary>
+    private static async Task BackfillCoreGameMetadataAsync(PipeHubDbContext context)
+    {
+        var games = await context.Games
+            .AsSplitQuery()
+            .Include(g => g.Tags)
+            .Include(g => g.Genres)
+            .Where(g => g.FrostyKey == null
+                && (g.SystemRequirementsJson == null || g.SystemRequirementsJson == ""
+                    || g.CapsuleTagsJson == null || g.CapsuleTagsJson == ""))
+            .ToListAsync();
+
+        var changed = false;
+        foreach (var game in games)
+        {
+            if (string.IsNullOrWhiteSpace(game.SystemRequirementsJson))
+            {
+                game.SystemRequirementsJson = BuildSyntheticRequirementsJson(game);
+                changed = true;
+            }
+            if (string.IsNullOrWhiteSpace(game.CapsuleTagsJson))
+            {
+                var tags = game.Tags.Select(t => t.Name)
+                    .Concat(game.Genres.Select(gr => gr.Name))
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (tags.Count > 0)
+                {
+                    game.CapsuleTagsJson = JsonSerializer.Serialize(tags);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) await context.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// Đợt B: bổ sung Ngày phát hành + Nền tảng theo FrostyKey từ steam-samples.json cho DB đã seed
     /// trước khi có hai cột này. Idempotent — chỉ điền ô còn trống; game không có trong file mẫu giữ nguyên
     /// (UI ẩn dòng thông tin đó thay vì bịa dữ liệu).
@@ -702,6 +747,8 @@ public static class DbSeeder
             await BackfillSteamGenresAsync(context);
             // Đợt B: backfill Ngày phát hành + Nền tảng từ steam-samples.json (DB đã seed trước migration).
             await BackfillReleasePlatformAsync(context);
+            // Bổ sung thông tin có nguồn từ DB cho game seed mẫu (không có FrostyKey).
+            await BackfillCoreGameMetadataAsync(context);
             // T14 mục 2: bổ sung Thư viện demo cho player1 (chạy mỗi lần khởi động, idempotent).
             await SeedPlayer1DemoLibraryAsync(context);
             return;
@@ -1030,6 +1077,8 @@ public static class DbSeeder
             await BackfillSteamGenresAsync(context);
             // Đợt B: Ngày phát hành + Nền tảng cho DB mới seed (đã gán lúc tạo game; backfill idempotent cho chắc).
             await BackfillReleasePlatformAsync(context);
+            // Bổ sung thông tin có nguồn từ DB cho game seed mẫu (không có FrostyKey).
+            await BackfillCoreGameMetadataAsync(context);
         }
         catch (Exception ex)
         {
@@ -1384,6 +1433,7 @@ public static class DbSeeder
         return value.Value.GetRawText();
     }
 
+    [return: NotNullIfNotNull(nameof(value))]
     private static string? Truncate(string? value, int maxLength)
     {
         if (string.IsNullOrEmpty(value))

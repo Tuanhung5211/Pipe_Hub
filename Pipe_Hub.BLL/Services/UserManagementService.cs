@@ -39,18 +39,42 @@ public class UserManagementService : IUserManagementService
         }
     }
 
-    public async Task<IReadOnlyList<UserDto>> GetAllUsersAsync()
+    public async Task<IReadOnlyList<UserDto>> GetAllUsersAsync(bool deleted = false)
     {
         EnsureAdmin();
 
         await using var context = await _contextFactory.CreateDbContextAsync();
 
         var users = await context.Users
+            .AsNoTracking()
+            .Where(u => (u.DeletedAt != null) == deleted)
             .Include(u => u.Role)
             .OrderBy(u => u.Id)
             .ToListAsync();
 
         return users.Select(u => u.ToDto()).ToList();
+    }
+
+    public async Task<Result> SetDeletedAsync(int userId, bool deleted)
+    {
+        EnsureAdmin();
+        if (userId == _currentUser.UserId)
+            return Result.Failure("Không thể xóa tài khoản đang đăng nhập.");
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var now = DateTime.UtcNow;
+        // Tách khỏi IsActive để không mở khóa tài khoản khi khôi phục.
+        var changed = await context.Users
+            .Where(u => u.Id == userId && (u.DeletedAt == null) == deleted)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(u => u.DeletedAt, deleted ? now : (DateTime?)null)
+                .SetProperty(u => u.UpdatedAt, now));
+        if (changed != 1) return Result.Failure("Tài khoản đã thay đổi. Vui lòng làm mới danh sách.");
+
+        _ = _logService.WriteAsync(deleted ? "DeleteUser" : "RestoreUser",
+            $"Admin '{_currentUser.Username}' {(deleted ? "xóa mềm" : "khôi phục")} tài khoản #{userId}",
+            userId: _currentUser.UserId, entityName: nameof(User), entityId: userId);
+        return Result.Success();
     }
 
     public async Task<Result<UserDto>> CreateUserAsync(string username, string email, string password, string fullName, int roleId, bool isActive)
@@ -113,7 +137,7 @@ public class UserManagementService : IUserManagementService
             return Result<UserDto>.Failure("Vai trò không tồn tại.");
         }
 
-        // Transaction: tạo User (+ Wallet nếu là Player) cùng lúc.
+        // Transaction: tạo User (+ ví cho Player và Publisher) cùng lúc.
         await using var transaction = await context.Database.BeginTransactionAsync();
         try
         {
@@ -130,7 +154,7 @@ public class UserManagementService : IUserManagementService
             context.Users.Add(newUser);
             await context.SaveChangesAsync();
 
-            if (string.Equals(role.Name, "Player", StringComparison.OrdinalIgnoreCase))
+            if (role.Name is "Player" or "Publisher")
             {
                 context.Wallets.Add(new Wallet
                 {
@@ -196,7 +220,7 @@ public class UserManagementService : IUserManagementService
 
         var user = await context.Users
             .Include(u => u.Role)
-            .FirstOrDefaultAsync(u => u.Id == userId);
+            .FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null);
 
         if (user is null)
         {
@@ -229,13 +253,14 @@ public class UserManagementService : IUserManagementService
 
         user.Email = cleanEmail;
         user.FullName = fullName.Trim();
+        if (user.RoleId != roleId) user.CanPublish = user.Role.Name == "Player" && role.Name == "Publisher";
         user.RoleId = roleId;
         user.IsActive = isActive;
         user.UpdatedAt = DateTime.UtcNow;
 
-        // Đổi sang Player mà chưa có ví → tạo Wallet (Balance = 0).
+        // Tài khoản có quyền chơi chưa có ví → tạo Wallet (Balance = 0).
         // Dùng lại biến 'role' đã load ở trên (chính là Role mới).
-        if (string.Equals(role.Name, "Player", StringComparison.OrdinalIgnoreCase))
+        if (role.Name is "Player" or "Publisher")
         {
             var hasWallet = await context.Wallets.AnyAsync(w => w.UserId == userId);
             if (!hasWallet)
@@ -270,33 +295,23 @@ public class UserManagementService : IUserManagementService
 
         await using var context = await _contextFactory.CreateDbContextAsync();
 
-        var user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        var user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null);
 
         if (user is null)
         {
             throw new AppException($"Không tìm thấy người dùng với Id = {userId}.");
         }
 
-        var roleExists = await context.Roles.AnyAsync(r => r.Id == roleId);
+        var role = await context.Roles.FirstOrDefaultAsync(r => r.Id == roleId);
+        if (role is null) return Result.Failure("Vai trò không tồn tại.");
+        if (user.RoleId == roleId) return Result.Success();
 
-        if (!roleExists)
-        {
-            return Result.Failure("Vai trò không tồn tại.");
-        }
-
+        user.CanPublish = role.Name == "Publisher" && await context.Roles.AnyAsync(r => r.Id == user.RoleId && r.Name == "Player");
         user.RoleId = roleId;
         user.UpdatedAt = DateTime.UtcNow;
 
-        // Đổi sang Player mà chưa có ví → tạo Wallet (Balance = 0).
-        var newRole = await context.Roles.FirstOrDefaultAsync(r => r.Id == roleId);
-        if (string.Equals(newRole?.Name, "Player", StringComparison.OrdinalIgnoreCase))
-        {
-            var hasWallet = await context.Wallets.AnyAsync(w => w.UserId == userId);
-            if (!hasWallet)
-            {
-                context.Wallets.Add(new Wallet { UserId = userId, Balance = 0 });
-            }
-        }
+        if (role.Name is "Player" or "Publisher" && !await context.Wallets.AnyAsync(w => w.UserId == userId))
+            context.Wallets.Add(new Wallet { UserId = userId, Balance = 0 });
 
         await context.SaveChangesAsync();
 
@@ -321,7 +336,7 @@ public class UserManagementService : IUserManagementService
 
         await using var context = await _contextFactory.CreateDbContextAsync();
 
-        var user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        var user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null);
 
         if (user is null)
         {
@@ -335,6 +350,55 @@ public class UserManagementService : IUserManagementService
         _ = _logService.WriteAsync(
             action: "SetActiveStatus",
             details: $"Admin '{_currentUser.Username}' {(isActive ? "mở khoá" : "khoá")} tài khoản '{user.Username}' (Id={user.Id})",
+            userId: _currentUser.UserId,
+            entityName: nameof(User),
+            entityId: user.Id);
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Admin nâng cấp tài khoản Player lên Role Publisher (chỉ Publisher mới được phát hành game),
+    /// đồng thời giữ nguyên ví, thư viện và mọi chức năng người chơi.
+    /// Thu hồi trả tài khoản đã nâng cấp về Role Player; không đổi dữ liệu người chơi.
+    /// </summary>
+    public async Task<Result> SetPublishAccessAsync(int userId, bool canPublish)
+    {
+        EnsureAdmin();
+
+        if (userId == _currentUser.UserId && !canPublish)
+            throw new AppException("Không thể tự thu hồi quyền phát hành của mình.");
+
+        await using var context = await _contextFactory.CreateDbContextAsync();
+        var user = await context.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.Id == userId && u.DeletedAt == null);
+
+        if (user is null)
+            throw new AppException($"Không tìm thấy người dùng với Id = {userId}.");
+
+        if (canPublish && !string.Equals(user.Role?.Name, "Player", StringComparison.OrdinalIgnoreCase))
+            return Result.Failure("Chỉ có thể nâng cấp quyền phát hành cho tài khoản Player.");
+        if (!canPublish && (!user.CanPublish || user.Role?.Name != "Publisher"))
+            return Result.Failure("Chỉ thu hồi được quyền phát hành đã cấp cho tài khoản nâng cấp.");
+
+        var targetRoleName = canPublish ? "Publisher" : "Player";
+        var role = await context.Roles.FirstOrDefaultAsync(r => r.Name == targetRoleName);
+        if (role is null) return Result.Failure($"Vai trò {targetRoleName} không tồn tại.");
+
+        if (user.RoleId == role.Id && user.CanPublish == canPublish)
+            return Result.Success();
+
+        user.RoleId = role.Id;
+        user.Role = role;
+        user.CanPublish = canPublish;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        await context.SaveChangesAsync();
+
+        _ = _logService.WriteAsync(
+            action: canPublish ? "GrantPublishAccess" : "RevokePublishAccess",
+            details: $"Admin '{_currentUser.Username}' {(canPublish ? "nâng cấp" : "thu hồi")} quyền phát hành của user '{user.Username}' (Id={user.Id}) → Role={role.Name}",
             userId: _currentUser.UserId,
             entityName: nameof(User),
             entityId: user.Id);

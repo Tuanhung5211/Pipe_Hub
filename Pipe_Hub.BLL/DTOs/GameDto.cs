@@ -11,6 +11,9 @@ public record GameDto
     public DateTime? SaleStartAt { get; init; }
     public DateTime? SaleEndAt { get; init; }
     public string Status { get; init; } = string.Empty;
+    public int? AvailableKeys { get; init; }
+    public string? ReviewFeedback { get; init; }
+    public bool HasPendingOrder { get; init; }
     public bool IsDeleted { get; init; }
     public int PublisherId { get; init; }
     public string PublisherName { get; init; } = string.Empty;

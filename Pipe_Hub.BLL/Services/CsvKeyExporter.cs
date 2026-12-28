@@ -52,10 +52,10 @@ public class CsvKeyExporter : ICsvKeyExporter
         if (game is null)
             throw new AppException($"Không tìm thấy game với Id = {gameId}.");
 
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền export key.");
 
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
             throw new AppException("Bạn không có quyền export key cho game này.");
 
         // ==== 2. Build query + filter theo status ====

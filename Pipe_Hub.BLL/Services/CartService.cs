@@ -19,14 +19,19 @@ public class CartService : ICartService
     private readonly CurrentUserContext _currentUser;
     private readonly ILogService _logService;
 
+    private readonly IEmailService? _emailService;
+    public bool DemoPaymentsEnabled { get; }
+
     public CartService(
         IDbContextFactory<PipeHubDbContext> contextFactory,
         CurrentUserContext currentUser,
-        ILogService logService)
+        ILogService logService, IEmailService? emailService = null, DemoPayments? demo = null)
     {
         _contextFactory = contextFactory;
         _currentUser = currentUser;
         _logService = logService;
+        _emailService = emailService;
+        DemoPaymentsEnabled = demo is not null;
     }
 
     public async Task<Result> AddAsync(int gameId)
@@ -39,6 +44,11 @@ public class CartService : ICartService
         var userId = _currentUser.UserId.Value;
         await using var context = await _contextFactory.CreateDbContextAsync();
 
+        if (!_currentUser.HasPlayerAccess) return Result.Failure("Chỉ người chơi có thể thêm game vào giỏ.");
+        if (await context.OrderItems.AnyAsync(i => i.GameId == gameId && i.Order.UserId == userId
+            && i.Order.Status == OrderStatus.Pending))
+            return Result.Failure("Game đã có trong đơn chờ thanh toán. Hãy xem Lịch sử đơn hàng.");
+
         var game = await context.Games.FirstOrDefaultAsync(g => g.Id == gameId);
         if (game is null || game.IsDeleted)
         {
@@ -50,11 +60,7 @@ public class CartService : ICartService
             return Result.Failure("Game chưa được duyệt hoặc đã bị ẩn.");
         }
 
-        var alreadyOwned = await context.GameKeys
-            .AnyAsync(k => k.GameId == gameId
-                        && k.Status == KeyStatus.Activated
-                        && k.Order != null
-                        && k.Order.UserId == userId);
+        var alreadyOwned = await Ownership.OwnsAsync(context, gameId, userId);
         if (alreadyOwned)
         {
             return Result.Failure("Bạn đã sở hữu game này rồi.");
@@ -103,7 +109,7 @@ public class CartService : ICartService
         {
             GameId = c.GameId,
             Title = c.Game?.Title ?? string.Empty,
-            UnitPrice = c.UnitPrice > 0 ? c.UnitPrice : (c.Game is null ? 0 : EffectivePrice(c.Game)),
+            UnitPrice = c.Game == null ? 0 : EffectivePrice(c.Game),
             CoverImagePath = string.IsNullOrWhiteSpace(c.Game?.CoverImagePath) ? null : c.Game!.CoverImagePath
         }).ToList();
     }
@@ -137,24 +143,32 @@ public class CartService : ICartService
         return Result.Success("Đã xóa game khỏi giỏ hàng.");
     }
 
-    public async Task<Result<CheckoutResultDto>> CheckoutAsync(string paymentMethod, bool useWallet)
+    public async Task<Result<CheckoutResultDto>> CheckoutAsync(string paymentMethod, bool useWallet,
+        IReadOnlyList<CartItemDto>? expectedItems = null)
     {
         if (!_currentUser.UserId.HasValue)
         {
             throw new AppException("Bạn chưa đăng nhập.");
         }
 
+        if (!_currentUser.HasPlayerAccess) return Result<CheckoutResultDto>.Failure("Chỉ người chơi có thể thanh toán.");
         var method = (paymentMethod ?? string.Empty).Trim().ToLowerInvariant();
-        if (method is not ("vietqr" or "wallet"))
+        bool simulated = method == DemoPayments.Method && DemoPaymentsEnabled;
+        if (!simulated && method is not ("vietqr" or "wallet"))
         {
             return Result<CheckoutResultDto>.Failure("Phương thức thanh toán không hợp lệ. Chọn ví hoặc VietQR.");
         }
+
+        if (simulated && expectedItems is not { Count: > 0 })
+            return Result<CheckoutResultDto>.Failure("Cần xác nhận giỏ hàng trước khi giả lập.");
+        if (method != "wallet" && useWallet)
+            return Result<CheckoutResultDto>.Failure("Hãy chọn một phương thức thanh toán duy nhất.");
 
         var userId = _currentUser.UserId.Value;
         var now = DateTime.UtcNow;
 
         await using var context = await _contextFactory.CreateDbContextAsync();
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
         try
         {
@@ -178,11 +192,7 @@ public class CartService : ICartService
                         $"Game '{game?.Title ?? "Id " + item.GameId}' hiện không còn được bán. Vui lòng cập nhật giỏ hàng.");
                 }
 
-                var owned = await context.GameKeys
-                    .AnyAsync(k => k.GameId == item.GameId
-                                && k.Status == KeyStatus.Activated
-                                && k.Order != null
-                                && k.Order.UserId == userId);
+                var owned = await Ownership.OwnsAsync(context, item.GameId, userId);
                 if (owned)
                 {
                     return Result<CheckoutResultDto>.Failure($"Bạn đã sở hữu '{game.Title}'. Vui lòng xóa khỏi giỏ hàng.");
@@ -192,13 +202,21 @@ public class CartService : ICartService
                 item.UnitPrice = EffectivePrice(game);
             }
 
-            // Game miễn phí vẫn tạo được đơn; chỉ chặn giá âm bất thường.
-            if (items.Any(c => c.UnitPrice < 0))
-            {
-                return Result<CheckoutResultDto>.Failure("Giá game không hợp lệ.");
-            }
+            if (items.Any(c => c.Quantity != 1 || c.UnitPrice < 0))
+                return Result<CheckoutResultDto>.Failure("Giá hoặc số lượng game không hợp lệ.");
 
-            var total = items.Sum(c => c.UnitPrice * Math.Max(1, c.Quantity));
+            if (expectedItems != null && !items.OrderBy(i => i.GameId).Select(i => (i.GameId, i.UnitPrice))
+                .SequenceEqual(expectedItems.OrderBy(i => i.GameId).Select(i => (i.GameId, i.UnitPrice))))
+                return Result<CheckoutResultDto>.Failure("Giỏ hàng hoặc giá đã thay đổi. Quay lại giỏ để kiểm tra và xác nhận lại.");
+
+            var ids = items.Select(i => i.GameId).ToArray();
+            if (await context.OrderItems.AnyAsync(i => ids.Contains(i.GameId) && i.Order.UserId == userId
+                    && i.Order.Status == OrderStatus.Pending))
+                return Result<CheckoutResultDto>.Failure("Một game đã có trong đơn chờ thanh toán. Hãy xem Lịch sử đơn hàng.");
+
+            var total = items.Sum(c => c.UnitPrice);
+            if ((method == "vietqr" || simulated) && total == 0)
+                return Result<CheckoutResultDto>.Failure("Game miễn phí không cần chuyển khoản.");
 
             var wallet = await context.Wallets.FirstOrDefaultAsync(w => w.UserId == userId);
             if (wallet is null)
@@ -206,8 +224,8 @@ public class CartService : ICartService
                 return Result<CheckoutResultDto>.Failure("Không tìm thấy ví của bạn. Vui lòng liên hệ Admin.");
             }
 
-            var walletApplied = method == "wallet" || useWallet ? total : 0m;
-            var remaining = total - walletApplied;
+            var walletApplied = method == "wallet" ? total : 0m;
+            var remaining = simulated ? 0m : total - walletApplied;
 
             if (walletApplied > wallet.Balance)
             {
@@ -215,10 +233,10 @@ public class CartService : ICartService
                     $"Số dư ví không đủ. Cần {walletApplied:N0}đ, hiện có {wallet.Balance:N0}đ.");
             }
 
-            var isCompleted = method == "wallet";
+            var isCompleted = method == "wallet" || simulated;
             var orderCode = $"ORD-{now:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}";
-            var note = isCompleted
-                ? $"Thanh toán bằng ví — {string.Join(", ", items.Select(c => c.Game!.Title))}"
+            var note = simulated ? "VietQR · Giả lập thanh toán, không phát sinh chuyển tiền." : isCompleted
+                ? total == 0 ? "Nhận game miễn phí" : $"Thanh toán bằng ví — {items.Count} game"
                 : $"VietQR — đã dùng ví {walletApplied:N0}đ, còn lại {remaining:N0}đ. Chờ chuyển khoản.";
 
             var order = new Order
@@ -226,6 +244,7 @@ public class CartService : ICartService
                 OrderCode = orderCode,
                 UserId = userId,
                 TotalAmount = total,
+                PaymentMethod = method,
                 Status = isCompleted ? OrderStatus.Completed : OrderStatus.Pending,
                 Note = note,
                 CreatedAt = now
@@ -246,6 +265,12 @@ public class CartService : ICartService
 
             if (isCompleted)
             {
+                var allocation = await OrderKeys.AssignAsync(context, order, now);
+                if (!allocation.IsSuccess) return Result<CheckoutResultDto>.Failure(allocation.ErrorMessage!);
+            }
+
+            if (walletApplied > 0)
+            {
                 wallet.Balance -= total;
                 wallet.UpdatedAt = now;
                 context.Transactions.Add(new Transaction
@@ -262,7 +287,13 @@ public class CartService : ICartService
 
             context.CartItems.RemoveRange(items);
             await context.SaveChangesAsync();
+            var email = isCompleted && !simulated && _emailService != null
+                ? await context.Users.Where(u => u.Id == userId).Select(u => u.Email).SingleAsync()
+                : null;
             await transaction.CommitAsync();
+            if (!string.IsNullOrWhiteSpace(email))
+                _ = _emailService!.SendEmailAsync(email, "Xác nhận đơn hàng - Pipe Hub",
+                    $"<p>Đơn {orderCode} gồm {items.Count} game đã hoàn tất. Tổng tiền {total:N0} đ.</p>");
 
             _ = _logService.WriteAsync(
                 action: "CheckoutCart",
@@ -274,7 +305,7 @@ public class CartService : ICartService
             return Result<CheckoutResultDto>.Success(new CheckoutResultDto
             {
                 Success = true,
-                Message = isCompleted
+                Message = simulated ? $"Đã giả lập thanh toán đơn {orderCode}." : isCompleted
                     ? $"Thanh toán thành công. Mã đơn {orderCode}."
                     : $"Đơn {orderCode} đã được tạo. Vui lòng chuyển khoản {remaining:N0}đ với nội dung mã đơn.",
                 OrderCode = orderCode,

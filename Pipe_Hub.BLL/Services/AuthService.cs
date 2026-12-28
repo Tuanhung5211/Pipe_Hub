@@ -31,31 +31,38 @@ public class AuthService : IAuthService
 
     public async Task<Result<UserDto>> LoginAsync(LoginRequestDto request)
     {
-        if (string.IsNullOrWhiteSpace(request.Username) ||
+        var username = request.Username?.Trim();
+        var email = request.Email?.Trim();
+        if (string.IsNullOrEmpty(username) == string.IsNullOrEmpty(email) ||
             string.IsNullOrWhiteSpace(request.Password))
         {
-            return Result<UserDto>.Failure("Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.");
+            return Result<UserDto>.Failure("Nhập đầy đủ tên đăng nhập hoặc email và mật khẩu.");
         }
 
         await using var context = await _contextFactory.CreateDbContextAsync();
 
-        var user = await context.Users
-            .Include(u => u.Role)
-            .FirstOrDefaultAsync(u => u.Username == request.Username);
-
-        if (user is null)
+        var accounts = context.Users.AsNoTracking().Include(u => u.Role);
+        User? user;
+        if (!string.IsNullOrEmpty(email))
         {
-            return Result<UserDto>.Failure("Tên đăng nhập hoặc mật khẩu không đúng.");
+            // Không chọn tùy ý nếu dữ liệu cũ có hai địa chỉ chỉ khác hoa/thường.
+            var normalized = email.ToUpperInvariant();
+            var matches = await accounts.Where(u => u.Email.ToUpper() == normalized).Take(2).ToListAsync();
+            user = matches.Count == 1 ? matches[0] : null;
+        }
+        else
+        {
+            user = await accounts.FirstOrDefaultAsync(u => u.Username == username);
         }
 
-        if (!user.IsActive)
+        if (user is null || !await Task.Run(() => PasswordHasher.Verify(request.Password, user.PasswordHash)))
+        {
+            return Result<UserDto>.Failure("Thông tin đăng nhập không đúng.");
+        }
+
+        if (!user.IsActive || user.DeletedAt != null)
         {
             return Result<UserDto>.Failure("Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.");
-        }
-
-        if (!await Task.Run(() => PasswordHasher.Verify(request.Password, user.PasswordHash)))
-        {
-            return Result<UserDto>.Failure("Tên đăng nhập hoặc mật khẩu không đúng.");
         }
 
         // Ghi log — không await để không block login (fire-and-forget an toàn vì LogService không throw)
@@ -103,7 +110,13 @@ public class AuthService : IAuthService
             return Result<UserDto>.Failure("Tên đăng nhập đã tồn tại.");
         }
 
-        if (await context.Users.AnyAsync(u => u.Email == request.Email))
+        var email = request.Email.Trim();
+        if (email.Length > 100 || !System.Net.Mail.MailAddress.TryCreate(email, out var address)
+            || address.Address != email)
+            return Result<UserDto>.Failure("Email không hợp lệ.");
+
+        var normalized = email.ToUpperInvariant();
+        if (await context.Users.AnyAsync(u => u.Email.ToUpper() == normalized))
         {
             return Result<UserDto>.Failure("Email đã được sử dụng.");
         }
@@ -123,7 +136,7 @@ public class AuthService : IAuthService
             var newUser = new User
             {
                 Username = request.Username,
-                Email = request.Email,
+                Email = email,
                 PasswordHash = await Task.Run(() => PasswordHasher.Hash(request.Password)),
                 FullName = request.FullName,
                 RoleId = playerRole.Id,

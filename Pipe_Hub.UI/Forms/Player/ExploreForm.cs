@@ -1,11 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Web.WebView2.WinForms;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Helpers;
+using static Pipe_Hub.UI.Controls.StorePromotion;
 
 namespace Pipe_Hub.UI.Forms.Player;
+
+internal sealed record ExploreView(string Keyword, string? Genre, int Price, bool SaleOnly,
+    bool IncludeFree, int VisibleCards, int Scroll);
 
 /// <summary>
 /// Trang riêng cho bộ lọc + lưới thẻ (Đợt A theo PipeWeb): chuyển từ thân Trang chủ cũ sang,
@@ -28,6 +31,11 @@ public class ExploreForm : Form, IMessageFilter
     private ListBox _lstGenres = null!;
     private RadioButton[] _priceRadios = Array.Empty<RadioButton>();
     private CheckBox _chkSaleOnly = null!;
+    private readonly CheckBox _includeFree = new()
+    {
+        Text = "Gồm game miễn phí", Checked = true, AutoSize = true,
+        ForeColor = FrostyTheme.Text, BackColor = FrostyTheme.PanelSoft
+    };
     private Label _lblSection = null!;
     private BufferedFlowLayoutPanel _cardsPanel = null!;
     private BufferedFlowLayoutPanel _sideFlow = null!;
@@ -35,28 +43,22 @@ public class ExploreForm : Form, IMessageFilter
     private readonly List<GameDto> _filteredGames = new();
     private int _visibleCardCount;
     private const int CardPageSize = 30;
-    private int _lastLoggedBodyHeight = -1;
-    private StatusStrip _statusStrip = null!;
-    private ToolStripStatusLabel _lblCount = null!;
+    private ExploreView? _restore;
 
     private List<GameDto> _games = new();
+    private StoreSearch? _searchIndex;
     private BufferedPanel _pageScroll = null!;
     private BufferedPanel _pageContent = null!;
     private Panel _bodyPanel = null!;
     private Panel _bodyInner = null!;
 
     // Hover-preview trailer dùng chung 1 WebView2 phủ lên ảnh bìa của thẻ đang hover.
-    private WebView2? _hoverPreview;
+    private readonly HoverTrailerPlayer _trailer = new();
     private SteamGameCard? _hoverCard;
-    private readonly System.Windows.Forms.Timer _hoverHideTimer = new() { Interval = 350 };
     private readonly System.Windows.Forms.Timer _hoverWatch = new() { Interval = 100 };
     private Point _hoverOrigin;
     private readonly GameHoverInfo _hoverInfo = new();
     private readonly System.Windows.Forms.Timer _hoverInfoTimer = new() { Interval = 300 };
-    private bool _hoverPreviewReady;
-    private bool _hoverInitFailed;
-    private string? _hoverUrl;
-
     // Dự phòng offline: trình chiếu ảnh chụp local (Ken Burns) khi không phát được trailer trực tuyến.
     private PictureBox? _hoverSlideshow;
     private readonly System.Windows.Forms.Timer _slideTimer = new() { Interval = 120 };
@@ -77,11 +79,11 @@ public class ExploreForm : Form, IMessageFilter
         _serviceProvider = serviceProvider;
         _initialKeyword = keyword;
         _initialGenre = genre;
-        _mode = mode ?? "all";
+        _includeFree.Checked = mode is not ("paid-new" or "paid-hot");
+        _mode = _includeFree.Checked ? mode ?? "all" : mode![5..];
         DoubleBuffered = true;
         InitializeComponents();
         Application.AddMessageFilter(this);
-        FormClosed += (s, e) => Application.RemoveMessageFilter(this);
         Load += async (s, e) => await LoadGamesAsync();
     }
 
@@ -90,7 +92,9 @@ public class ExploreForm : Form, IMessageFilter
         : !string.IsNullOrWhiteSpace(_initialGenre) ? $"Thể loại: {_initialGenre}"
         : _mode switch
         {
+            DeepSale => StorePromotion.Heading.ToUpperInvariant(),
             "sale" => "ƯU ĐÃI ĐẶC BIỆT",
+            "new" or "hot" or "free" => StoreCharts.Tabs.First(tab => tab.Key == _mode).Label.ToUpperInvariant(),
             "bestselling" => "BÁN CHẠY NHẤT",
             "topcharts" => "TOP CHARTS",
             _ => "KHÁM PHÁ GAME"
@@ -134,6 +138,13 @@ public class ExploreForm : Form, IMessageFilter
         if (!string.IsNullOrWhiteSpace(_initialKeyword)) _txtSearch.Text = _initialKeyword;
         _txtSearch.TextChanged += (s, e) =>
             _debounce.Debounce(() => { if (!IsDisposed) BuildCards(); });
+        _txtSearch.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter || TopLevelControl is not Main.MainForm main) return;
+            e.SuppressKeyPress = true;
+            _debounce.Cancel();
+            main.OpenSearchPage(_txtSearch.Text.Trim());
+        };
         header.Controls.Add(_txtSearch);
         _txtSearch.BringToFront();
 
@@ -259,14 +270,14 @@ public class ExploreForm : Form, IMessageFilter
 
         _chkSaleOnly = new CheckBox
         {
-            Text = "Đang giảm giá",
+            Text = _mode == DeepSale ? StorePromotion.Heading : "Đang giảm giá",
             AutoSize = true,
             Margin = new Padding(0, 8, 0, 0),
             ForeColor = FrostyTheme.Text,
             BackColor = FrostyTheme.PanelSoft
         };
         _chkSaleOnly.CheckedChanged += (s, e) => BuildCards();
-        if (_mode == "sale") _chkSaleOnly.Checked = true;
+        if (_mode is "sale" or DeepSale) _chkSaleOnly.Checked = true;
 
         var lblHint = new Label
         {
@@ -284,6 +295,9 @@ public class ExploreForm : Form, IMessageFilter
         _sideFlow.Controls.Add(lblPrice);
         foreach (var radio in _priceRadios) _sideFlow.Controls.Add(radio);
         _sideFlow.Controls.Add(_chkSaleOnly);
+        _includeFree.Visible = _mode is "hot" or "new";
+        _includeFree.CheckedChanged += (_, _) => BuildCards();
+        _sideFlow.Controls.Add(_includeFree);
         _sideFlow.Controls.Add(lblHint);
         sidebar.Controls.Add(_sideFlow);
 
@@ -307,40 +321,43 @@ public class ExploreForm : Form, IMessageFilter
         _pageScroll.Scroll += (s, e) => _pageScroll.Invalidate(true);
         _pageScroll.MouseWheel += (s, e) => _pageScroll.Invalidate(true);
 
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
-        _lblCount = new ToolStripStatusLabel { Text = "0 game", Spring = true, TextAlign = ContentAlignment.MiddleLeft };
-        _statusStrip.Items.Add(_lblCount);
-
         Controls.Add(_pageScroll);
-        Controls.Add(_statusStrip);
         Paint += (s, e) => FrostyTheme.PaintPageGradient(this, e);
 
-        _hoverHideTimer.Tick += (s, e) => { _hoverHideTimer.Stop(); HideHoverPreview(); };
         _hoverWatch.Tick += (_, _) =>
         {
-            if (_hoverCard is null || _hoverCard.IsDisposed || !Visible) { HideHoverPreview(); return; }
-            var origin = _hoverCard.PointToScreen(Point.Empty);
-            var rect = new Rectangle(origin, _hoverCard.Size);
-            if (origin != _hoverOrigin || !rect.Contains(Cursor.Position)) HideHoverPreview();
+            if (!StillHovering()) HideHoverPreview();
         };
         _hoverInfoTimer.Tick += (_, _) =>
         {
             _hoverInfoTimer.Stop();
-            if (_hoverCard is not null && !_hoverCard.IsDisposed && Visible) ShowHoverInfo(_hoverCard);
+            if (!StillHovering() || _hoverCard is not { } card)
+            {
+                HideHoverPreview();
+                return;
+            }
+            _hoverInfo.ShowBeside(card.Game, card.RectangleToScreen(card.ClientRectangle));
+            _ = _trailer.PlayAsync(card.CoverBox, card.CoverBox.ClientRectangle, card.Game, () =>
+            {
+                if (_hoverCard == card && !card.IsDisposed) ShowSlideshowPreview(card);
+            });
         };
         Controls.Add(_hoverInfo);
         _hoverInfo.Visible = false;
 
-        _hoverPreview = new WebView2 { Visible = false, BackColor = Color.Black };
-        Controls.Add(_hoverPreview);
+        _pageContent.LocationChanged += (_, _) => HideHoverPreview();
+        VisibleChanged += (_, _) => { if (!Visible) HideHoverPreview(); };
+        SizeChanged += (_, _) => HideHoverPreview();
 
         _hoverSlideshow = new PictureBox
         {
             Visible = false,
-            BackColor = Color.Black,
+            BackColor = FrostyTheme.StorePrice,
             SizeMode = PictureBoxSizeMode.Normal
         };
         _hoverSlideshow.Paint += HoverSlideshow_Paint;
+        _hoverSlideshow.Cursor = Cursors.Hand;
+        _hoverSlideshow.Click += (_, _) => { if (_hoverCard is { } card) OpenDetail(card.Game.Id); };
         Controls.Add(_hoverSlideshow);
         _slideTimer.Tick += (s, e) =>
         {
@@ -392,13 +409,6 @@ public class ExploreForm : Form, IMessageFilter
         return false;
     }
 
-    private void CenterColumn()
-    {
-        if (_bodyInner is null || _bodyPanel is null) return;
-        CenterInColumn(_bodyInner, _bodyPanel.Width);
-        _bodyInner.Size = new Size(_bodyInner.Width, _bodyPanel.Height);
-    }
-
     private static void CenterInColumn(Control inner, int availableWidth)
     {
         var colW = FrostyTheme.ContentColumnWidth(Math.Max(280, availableWidth));
@@ -409,28 +419,22 @@ public class ExploreForm : Form, IMessageFilter
     private void LayoutPageContent()
     {
         if (_pageScroll is null || _pageContent is null || _bodyPanel is null) return;
-        _pageContent.SuspendLayout();
-        try
-        {
-            _pageContent.Height = 52 + _bodyPanel.Height;
-        }
-        finally
-        {
-            _pageContent.PerformLayout();
-            _pageContent.ResumeLayout(true);
-        }
+        _pageContent.Height = 52 + _bodyPanel.Height;
+    }
 
-        if (_bodyPanel.Height != _lastLoggedBodyHeight)
-        {
-            _lastLoggedBodyHeight = _bodyPanel.Height;
-            try
-            {
-                System.IO.File.AppendAllText(
-                    Path.Combine(AppContext.BaseDirectory, "storefront-layout.log"),
-                    $"EXPLORE pageContentH={_pageContent.Height} bodyH={_bodyPanel.Height} pageChildren={_pageContent.Controls.Count} cards={_cardsPanel?.Controls.Count ?? -1} visibleCards={_visibleCardCount} filtered={_filteredGames.Count}\n");
-            }
-            catch { }
-        }
+    internal ExploreView CaptureView() => _restore ?? new ExploreView(
+        _txtSearch.Text, _lstGenres.SelectedItem as string ?? _initialGenre,
+        Math.Max(0, Array.FindIndex(_priceRadios, r => r.Checked)), _chkSaleOnly.Checked,
+        _includeFree.Checked, _visibleCardCount, -_pageScroll.AutoScrollPosition.Y);
+
+    internal void Restore(ExploreView view)
+    {
+        _restore = view;
+        _txtSearch.Text = view.Keyword;
+        _debounce.Cancel();
+        _priceRadios[view.Price].Checked = true;
+        _chkSaleOnly.Checked = view.SaleOnly;
+        _includeFree.Checked = view.IncludeFree;
     }
 
     private async Task LoadGamesAsync()
@@ -439,7 +443,6 @@ public class ExploreForm : Form, IMessageFilter
         {
             _games = (await _gameService.GetAllVisibleAsync()).ToList();
             if (IsDisposed) return;
-
             var genres = _games.SelectMany(GetAllGenres)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
@@ -447,19 +450,21 @@ public class ExploreForm : Form, IMessageFilter
             _lstGenres.Items.Clear();
             _lstGenres.Items.Add("Tất cả");
             foreach (var g in genres) _lstGenres.Items.Add(g);
-            _lstGenres.SelectedItem = !string.IsNullOrWhiteSpace(_initialGenre)
-                && genres.Contains(_initialGenre, StringComparer.OrdinalIgnoreCase)
-                ? genres.First(g => string.Equals(g, _initialGenre, StringComparison.OrdinalIgnoreCase))
-                : "Tất cả";
+            string? genre = _restore?.Genre ?? _initialGenre;
+            _lstGenres.SelectedItem = genres.FirstOrDefault(g =>
+                string.Equals(g, genre, StringComparison.OrdinalIgnoreCase)) ?? "Tất cả";
             _lstGenres.Invalidate(true);
-
-            BuildCards();
+            _searchIndex = new StoreSearch(_games);
+            _debounce.Cancel();
+            BuildCards(_restore?.VisibleCards ?? CardPageSize);
+            if (_restore != null) _pageScroll.AutoScrollPosition = new Point(0, _restore.Scroll);
+            _restore = null;
         });
     }
 
-    private void BuildCards()
+    private void BuildCards(int initialCount = CardPageSize)
     {
-        if (_games.Count == 0) return;
+        if (_searchIndex == null) return;
         HideHoverPreview();
 
         var term = _txtSearch.Text.Trim();
@@ -467,7 +472,8 @@ public class ExploreForm : Form, IMessageFilter
         var priceIndex = Array.FindIndex(_priceRadios, r => r.Checked);
         if (priceIndex < 0) priceIndex = 0;
 
-        IEnumerable<GameDto> query = _games;
+        IEnumerable<GameDto> query = term.Length > 0
+            ? _searchIndex.Find(new SearchView(term)) : _games;
 
         if (!string.IsNullOrWhiteSpace(genre) && !string.Equals(genre, "Tất cả", StringComparison.OrdinalIgnoreCase))
             query = query.Where(g => GetAllGenres(g).Any(n => string.Equals(n, genre, StringComparison.OrdinalIgnoreCase)));
@@ -480,22 +486,27 @@ public class ExploreForm : Form, IMessageFilter
             _ => query
         };
 
+        var now = DateTime.UtcNow;
         if (_chkSaleOnly.Checked)
         {
-            var now = DateTime.UtcNow;
-            query = query.Where(g => IsSaleActive(g, now));
+            query = _mode switch
+            {
+                DeepSale => query.Where(g => IsDeepSale(g, now)),
+                "sale" => StoreCharts.SelectGames(query, "sale", now),
+                _ => query.Where(g => IsSaleActive(g, now))
+            };
         }
-
-        if (!string.IsNullOrWhiteSpace(term))
-            query = query.Where(g => g.Title.Contains(term, StringComparison.OrdinalIgnoreCase));
+        if (!_includeFree.Checked) query = query.Where(g => !StoreCharts.IsFree(g, now));
 
         query = _mode switch
         {
-            "sale" => query.Where(g => IsSaleActive(g, DateTime.UtcNow)),
+            "new" or "hot" or "free" => StoreCharts.SelectGames(query, _mode, now),
+            DeepSale => query.OrderBy(g => IsSaleActive(g, now) ? g.SalePrice / g.Price : 1m)
+                .ThenByDescending(g => g.SteamReviewCount),
             "bestselling" => query.OrderByDescending(g => g.SteamReviewCount),
             "topcharts" => query
-                .OrderByDescending(g => g.SalePrice.HasValue && g.Price > 0
-                    ? (1 - (double)g.SalePrice.Value / (double)g.Price)
+                .OrderByDescending(g => IsSaleActive(g, now)
+                    ? (1 - (double)g.SalePrice!.Value / (double)g.Price)
                     : 0)
                 .ThenByDescending(g => g.SteamReviewCount),
             _ => query
@@ -507,19 +518,21 @@ public class ExploreForm : Form, IMessageFilter
         _filteredGames.AddRange(list);
         _visibleCardCount = 0;
         DisposeAllCards();
-        AppendNextCards();
+        AppendNextCards(Math.Max(CardPageSize, initialCount));
 
         var sectionTitle = _mode switch
         {
-            "sale" => "ƯU ĐÃI ĐẶC BIỆT",
+            "new" or "hot" or "free" => ResolveTitle(),
+            DeepSale when _chkSaleOnly.Checked => StorePromotion.Heading.ToUpperInvariant(),
+            "sale" when _chkSaleOnly.Checked => "ƯU ĐÃI ĐẶC BIỆT",
             "bestselling" => "BÁN CHẠY NHẤT",
             "topcharts" => "TOP CHARTS",
             _ => "KHÁM PHÁ GAME"
         };
+        if (_mode is DeepSale or "sale") _lblTitle.Text = sectionTitle;
         _lblSection.Text = sectionTitle +
             (string.IsNullOrWhiteSpace(genre) || genre == "Tất cả" ? string.Empty : $" · {genre.ToUpperInvariant()}") +
             $" ({list.Count})";
-        _lblCount.Text = $"{list.Count} game";
     }
 
     private void DisposeAllCards()
@@ -539,11 +552,9 @@ public class ExploreForm : Form, IMessageFilter
         }
     }
 
-    private void AppendNextCards()
+    private void AppendNextCards(int pageSize = CardPageSize)
     {
-        if (_visibleCardCount >= _filteredGames.Count) return;
-
-        var take = Math.Min(CardPageSize, _filteredGames.Count - _visibleCardCount);
+        var take = Math.Min(pageSize, _filteredGames.Count - _visibleCardCount);
         _cardsPanel.SuspendLayout();
         try
         {
@@ -579,12 +590,13 @@ public class ExploreForm : Form, IMessageFilter
         var contentWidth = Math.Max(248, innerWidth - 214 - 12);
         var cols = Math.Max(1, contentWidth / 248);
         var rows = Math.Max(1, (int)Math.Ceiling(_visibleCardCount / (double)cols));
-        _bodyPanel.Height = Math.Max(660, 28 + 12 + rows * 230 + (_btnLoadMore.Visible ? 44 : 0));
+        _bodyPanel.Height = Math.Max(660, 28 + 12 + rows * 230 + (_visibleCardCount < _filteredGames.Count ? 44 : 0));
         LayoutPageContent();
     }
 
     private void OpenDetail(int gameId)
     {
+        HideHoverPreview();
         for (Control? c = this; c is not null; c = c.Parent)
         {
             if (c is Pipe_Hub.UI.Forms.Main.MainForm main)
@@ -602,13 +614,6 @@ public class ExploreForm : Form, IMessageFilter
         var now = DateTime.UtcNow;
         return IsSaleActive(game, now) ? game.SalePrice!.Value : game.Price;
     }
-
-    private static bool IsSaleActive(GameDto game, DateTime now) =>
-        game.SalePrice.HasValue
-        && game.Price > 0
-        && game.SalePrice.Value < game.Price
-        && (game.SaleStartAt is null || game.SaleStartAt.Value <= now)
-        && (game.SaleEndAt is null || game.SaleEndAt.Value >= now);
 
     private static List<string> ParseStringArray(string? json)
     {
@@ -635,93 +640,25 @@ public class ExploreForm : Form, IMessageFilter
     {
         if (sender is not SteamGameCard card || _hoverCard == card) return;
         HideHoverPreview();
-        _hoverHideTimer.Stop();
         _hoverCard = card;
-        _hoverOrigin = card.PointToScreen(Point.Empty);
+        _hoverOrigin = card.RectangleToScreen(card.ClientRectangle).Location;
         _hoverWatch.Start();
         _hoverInfoTimer.Stop();
         _hoverInfoTimer.Start();
-        _ = ShowHoverPreviewAsync(card);
+    }
+
+    private bool StillHovering()
+    {
+        if (_hoverCard is not { IsDisposed: false, Visible: true } card ||
+            TopLevelControl is not Form { ContainsFocus: true }) return false;
+        var bounds = card.RectangleToScreen(card.ClientRectangle);
+        return bounds.Location == _hoverOrigin && bounds.Contains(Cursor.Position) &&
+            _pageScroll.RectangleToScreen(_pageScroll.ClientRectangle).Contains(Cursor.Position);
     }
 
     private void OnCardHoverEnded(object? sender, EventArgs e)
     {
-        if (sender is SteamGameCard card)
-        {
-            var topLeft = card.PointToScreen(Point.Empty);
-            var rect = new Rectangle(topLeft, card.Size);
-            if (rect.Contains(Cursor.Position)) return;
-        }
-        _hoverHideTimer.Start();
-    }
-
-    private async Task ShowHoverPreviewAsync(SteamGameCard card)
-    {
-        var url = card.Game.TrailerUrl;
-        if (!string.IsNullOrWhiteSpace(url) && !_hoverInitFailed && _hoverPreview is not null && !IsDisposed)
-        {
-            if (await TryShowVideoPreviewAsync(card, url)) return;
-            if (IsDisposed || _hoverCard != card) return;
-        }
-        ShowSlideshowPreview(card);
-    }
-
-    private async Task<bool> TryShowVideoPreviewAsync(SteamGameCard card, string url)
-    {
-        if (_hoverPreview is null) return false;
-
-        try
-        {
-            if (!_hoverPreviewReady)
-            {
-                await _hoverPreview.EnsureCoreWebView2Async(null);
-                _hoverPreviewReady = true;
-            }
-        }
-        catch
-        {
-            _hoverInitFailed = true;
-            return false;
-        }
-
-        if (IsDisposed || _hoverCard != card || _hoverPreview.CoreWebView2 is null) return false;
-
-        PositionHoverControl(_hoverPreview, card);
-
-        var tcs = new TaskCompletionSource<bool>();
-        void OnNavCompleted(object? s, Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e)
-        {
-            if (!e.IsSuccess) tcs.TrySetResult(false);
-        }
-        void OnMessage(object? s, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs e)
-        {
-            var msg = e.WebMessageAsJson?.Trim('"');
-            if (msg == "ready") tcs.TrySetResult(true);
-            else if (msg == "error") tcs.TrySetResult(false);
-        }
-
-        _hoverPreview.CoreWebView2.NavigationCompleted += OnNavCompleted;
-        _hoverPreview.CoreWebView2.WebMessageReceived += OnMessage;
-        try
-        {
-            _hoverUrl = url;
-            _hoverPreview.NavigateToString(TrailerForm.BuildHoverHtml(url));
-            var finished = await Task.WhenAny(tcs.Task, Task.Delay(6000));
-            if (IsDisposed || _hoverCard != card) return false;
-            var ok = finished == tcs.Task && tcs.Task.Result;
-            if (!ok) _hoverPreview.Visible = false;
-            return ok;
-        }
-        catch
-        {
-            if (!IsDisposed && _hoverCard == card) _hoverPreview.Visible = false;
-            return false;
-        }
-        finally
-        {
-            _hoverPreview.CoreWebView2.NavigationCompleted -= OnNavCompleted;
-            _hoverPreview.CoreWebView2.WebMessageReceived -= OnMessage;
-        }
+        if (_hoverCard == sender && !StillHovering()) HideHoverPreview();
     }
 
     private void PositionHoverControl(Control control, SteamGameCard card)
@@ -731,36 +668,6 @@ public class ExploreForm : Form, IMessageFilter
         control.Size = card.CoverBox.Bounds.Size;
         control.BringToFront();
         control.Visible = true;
-    }
-
-    private void ShowHoverInfo(SteamGameCard card)
-    {
-        if (IsDisposed || card.IsDisposed) return;
-        ShowHoverInfoAt(card.Game, new Rectangle(card.PointToScreen(Point.Empty), card.Size));
-    }
-
-    private void ShowHoverInfoAt(GameDto game, Rectangle screenRect)
-    {
-        _hoverInfo.Bind(game);
-        var boxW = _hoverInfo.Width;
-        var boxH = _hoverInfo.Height;
-        var cardClient = PointToClient(screenRect.Location);
-
-        var x = cardClient.X + screenRect.Width + 8;
-        var arrowRight = false;
-        if (x + boxW > ClientSize.Width - 8)
-        {
-            x = cardClient.X - 8 - boxW;
-            arrowRight = true;
-        }
-        x = Math.Clamp(x, 8, Math.Max(8, ClientSize.Width - boxW - 8));
-        var y = Math.Clamp(cardClient.Y, 8, Math.Max(8, ClientSize.Height - boxH - 8));
-
-        _hoverInfo.ArrowOnRight = arrowRight;
-        _hoverInfo.ArrowOffsetY = Math.Clamp(cardClient.Y + screenRect.Height / 2 - y, 16, Math.Max(16, boxH - 16));
-        _hoverInfo.Location = new Point(x, y);
-        _hoverInfo.Visible = true;
-        _hoverInfo.BringToFront();
     }
 
     private void ShowSlideshowPreview(SteamGameCard card)
@@ -802,7 +709,7 @@ public class ExploreForm : Form, IMessageFilter
         if (img.Width <= 0 || img.Height <= 0 || bounds.Width <= 0 || bounds.Height <= 0) return;
 
         var zoom = 1.0 + 0.08 * _slideProgress;
-        var scale = Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height) * zoom;
+        var scale = Math.Min(1.2, Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height) * zoom);
         var w = (int)(img.Width * scale);
         var h = (int)(img.Height * scale);
         var x = (bounds.Width - w) / 2;
@@ -813,11 +720,12 @@ public class ExploreForm : Form, IMessageFilter
 
     private void HideHoverPreview()
     {
+        if (_hoverCard is null) return;
         _hoverWatch.Stop();
         _hoverInfoTimer.Stop();
         _hoverInfo.Visible = false;
         _slideTimer.Stop();
-        if (_hoverPreview is not null) _hoverPreview.Visible = false;
+        _trailer.Stop();
         if (_hoverSlideshow is not null) _hoverSlideshow.Visible = false;
         _hoverCard = null;
     }
@@ -828,10 +736,10 @@ public class ExploreForm : Form, IMessageFilter
         {
             _cache?.Dispose();
             _debounce?.Dispose();
-            _hoverHideTimer?.Dispose();
+            Application.RemoveMessageFilter(this);
             _hoverWatch.Dispose();
             _hoverInfoTimer.Dispose();
-            _hoverPreview?.Dispose();
+            _trailer.Dispose();
             _slideTimer?.Dispose();
             foreach (var img in _slideImages) img.Dispose();
         }

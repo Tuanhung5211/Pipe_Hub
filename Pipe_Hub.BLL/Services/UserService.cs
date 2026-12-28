@@ -74,6 +74,9 @@ public class UserService : IUserService
             return Result<UserDto>.Failure("Họ tên không được để trống.");
         }
 
+        if (request.Country?.Trim().Length > 100)
+            return Result<UserDto>.Failure("Quốc gia tối đa 100 ký tự.");
+
         if (request.FullName.Length > 100)
         {
             return Result<UserDto>.Failure("Họ tên tối đa 100 ký tự.");
@@ -115,28 +118,5 @@ public class UserService : IUserService
             entityId: userId);
 
         return Result<UserDto>.Success(user.ToDto());
-    }
-
-    public async Task<IReadOnlyList<PlayerLocationDto>> GetPlayersWithLocationAsync()
-    {
-        await using var context = await _contextFactory.CreateDbContextAsync();
-
-        var users = await context.Users
-            .AsNoTracking()
-            .Where(u => u.IsActive
-                     && u.Latitude.HasValue
-                     && u.Longitude.HasValue)
-            .OrderBy(u => u.Username)
-            .ToListAsync();
-
-        return users.Select(u => new PlayerLocationDto
-        {
-            UserId = u.Id,
-            Username = u.Username,
-            FullName = u.FullName,
-            Country = u.Country,
-            Latitude = u.Latitude!.Value,
-            Longitude = u.Longitude!.Value
-        }).ToList();
     }
 }

@@ -3,79 +3,124 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.UI.Helpers;
+using static Pipe_Hub.UI.Helpers.StoreCharts;
 
 namespace Pipe_Hub.UI.Controls;
 
 /// <summary>
-/// Cụm 3 tab kiểu PipeWeb (Đợt B): danh sách 65% + ô xem trước 35% — tab Mới phát hành phổ biến /
-/// Bán chạy nhất / Ưu đãi Giáng sinh theo ListGroup (new/hot/sale). Rê chuột lên hàng đổi nội dung
-/// xem trước (mô tả, đánh giá thật từ steam-meta, thể loại, ảnh chụp); bấm hàng mở chi tiết.
-/// Tự vẽ một control duy nhất như DealsGridControl để cuộn ổn định.
+/// Bảng game trang chủ. Hàng sáng và khung bên phải luôn cùng trỏ đến một game.
 /// </summary>
 public sealed class GamesTabControl : Control
 {
-    private const int TabsH = 34;
-    private const int BodyTop = 44;
-    private const int RowH = 72;
-    private const int RowGap = 4;
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+    private FrostyTheme.StoreFonts Fonts => FrostyTheme.StoreText(DeviceDpi);
+    private int TabsH => Px(42);
+    private int BodyTop => TabsH + Px(36);
+    private int RowH => Math.Max(Px(87), Fonts.Section.Height + 2 * Fonts.Caption.Height + Px(18));
+    private int RowGap => Px(10);
+    public event Action? GroupChanged;
+    internal event Action<GameDto?, Rectangle>? RowHovered;
+    private Rectangle _firstPreviewImage;
+
     private const int MaxRows = 10;
     private const string DefaultTab = "hot";
 
-    private static readonly (string Key, string Label)[] Tabs =
+    private readonly CheckBox _includeFree = new()
     {
-        ("new", "Game mới phát hành phổ biến"),
-        ("hot", "Bán chạy nhất"),
-        ("sale", "Ưu đãi Giáng sinh")
+        Text = "Gồm sản phẩm chơi miễn phí", Checked = true, AutoSize = true,
+        FlatStyle = FlatStyle.Flat, ForeColor = FrostyTheme.Text, BackColor = FrostyTheme.ChartBackdrop,
+        Cursor = Cursors.Hand
     };
-
-    private Dictionary<string, List<GameDto>> _groups = new();
+    internal bool IncludeFree => _includeFree.Checked;
+    internal string ActiveGroup => _activeTab;
+    internal void RestoreGroup(string key, bool includeFree)
+    {
+        _activeTab = key;
+        _includeFree.Checked = includeFree;
+    }
+    private IReadOnlyDictionary<string, IReadOnlyList<GameDto>> _groups = new Dictionary<string, IReadOnlyList<GameDto>>();
+    private List<GameDto> CurrentRows = [];
+    private readonly Dictionary<int, string[]> _tags = new();
+    private int _bindVersion;
     private readonly Dictionary<int, Image?> _rowImages = new();
     private ImageCache? _cache;
     private string _activeTab = DefaultTab;
     private int _hoverRow = -1;
     private GameDto? _previewGame;
+    private string _previewSummary = "";
+    private string _previewReviews = "";
     private readonly List<Image> _previewImages = new();
-    private int _previewImagesForId = -1;
+    private int _previewVersion;
     private Rectangle _seeMoreTabRect = Rectangle.Empty;
     private Rectangle _seeMoreAllRect = Rectangle.Empty;
 
     /// <summary>Người dùng bấm vào một hàng game.</summary>
     public event Action<GameDto>? GameClicked;
 
-    /// <summary>Bấm "Xem thêm ..." — form cha mở trang Khám phá với chế độ tương ứng (hot/sale/new hoặc "all").</summary>
+    /// <summary>Mở trang Khám phá đúng nhóm đang chọn hoặc tất cả game.</summary>
     public event Action<string>? SeeMoreClicked;
 
     public GamesTabControl()
     {
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         TabStop = false;
-        BackColor = FrostyTheme.Page;
+        BackColor = FrostyTheme.ChartBackdrop;
+        Tag = FrostyTheme.StoreStyled;
+        _includeFree.CheckedChanged += (_, _) => SelectTab(_activeTab);
+        Controls.Add(_includeFree);
     }
 
-    /// <summary>Gán 3 nhóm game (new/hot/sale, tối đa 10 mỗi nhóm) và tải ảnh bìa các hàng.</summary>
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        if (_includeFree is null) return;
+        _includeFree.Font = Fonts.Caption;
+        _includeFree.Location = new Point(InnerRect().Right - _includeFree.PreferredSize.Width, TabsH + Px(4));
+    }
+
     public void Bind(IReadOnlyDictionary<string, IReadOnlyList<GameDto>> groups, ImageCache cache)
     {
         _cache = cache;
-        _groups = groups.ToDictionary(kv => kv.Key, kv => kv.Value.Take(MaxRows).ToList());
+        _groups = groups;
+        ++_bindVersion;
+        _tags.Clear();
         foreach (var img in _rowImages.Values) img?.Dispose();
         _rowImages.Clear();
-        foreach (var game in _groups.Values.SelectMany(g => g))
+        SelectTab(_activeTab);
+    }
+
+    private void SelectTab(string key)
+    {
+        _activeTab = key;
+        bool filterable = key is "hot" or "new";
+        _includeFree.Visible = filterable;
+        var now = DateTime.UtcNow;
+        // Lọc trước khi lấy 10 hàng, để game trả phí phía dưới có thể lấp chỗ trống.
+        CurrentRows = _groups.TryGetValue(key, out var group)
+            ? group.Where(g => !filterable || IncludeFree || !IsFree(g, now)).Take(MaxRows).ToList()
+            : [];
+        foreach (var game in CurrentRows)
         {
-            _rowImages.TryAdd(game.Id, null);
-            LoadRowImage(game);
+            if (!_tags.ContainsKey(game.Id))
+                _tags[game.Id] = ParseStringArray(game.CapsuleTagsJson).Concat(game.TagNames).Concat(game.GenreNames)
+                    .Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => DisplayTag(t.Trim().TrimStart('#')))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
+            if (_rowImages.TryAdd(game.Id, null)) LoadRowImage(game);
         }
-        if (!_groups.ContainsKey(_activeTab)) _activeTab = DefaultTab;
         _hoverRow = -1;
+        _seeMoreTabRect = _seeMoreAllRect = Rectangle.Empty;
         SetPreview(CurrentRows.FirstOrDefault());
+        GroupChanged?.Invoke();
         Invalidate();
     }
 
     private async void LoadRowImage(GameDto game)
     {
         if (_cache is null) return;
+        var version = _bindVersion;
         var img = await _cache.GetCopyAsync(SteamGameCard.ResolveImagePath(game.CoverImagePath));
         if (img is null) return;
-        if (IsDisposed || !_rowImages.ContainsKey(game.Id))
+        if (IsDisposed || version != _bindVersion || !_rowImages.ContainsKey(game.Id))
         {
             img.Dispose();
             return;
@@ -86,29 +131,12 @@ public sealed class GamesTabControl : Control
         if (idx >= 0) Invalidate(RowRect(idx));
     }
 
-    private List<GameDto> CurrentRows =>
-        _groups.TryGetValue(_activeTab, out var rows) ? rows : new List<GameDto>();
-
-    /// <summary>Tổng số hàng của tab đang chọn (để log bố cục).</summary>
-    public int CurrentRowCount => CurrentRows.Count;
-
-    private static int ColumnWidth(int fullWidth)
-    {
-        if (fullWidth >= 1500) return 1400;
-        return Math.Min(1400, Math.Max(280, fullWidth - 32));
-    }
-
-    private Rectangle InnerRect()
-    {
-        var colW = ColumnWidth(Math.Max(280, ClientSize.Width));
-        var x = Math.Max(0, (ClientSize.Width - colW) / 2);
-        return new Rectangle(x, 0, colW, ClientSize.Height);
-    }
+    private Rectangle InnerRect() => FrostyTheme.StoreSectionBounds(this, ClientSize.Width);
 
     private Rectangle ListRect()
     {
         var inner = InnerRect();
-        var listW = Math.Max(200, (inner.Width - 16) * 65 / 100);
+        var listW = Math.Max(200, inner.Width * 830 / 1200);
         return new Rectangle(inner.X, BodyTop, listW, ClientSize.Height - BodyTop);
     }
 
@@ -116,20 +144,14 @@ public sealed class GamesTabControl : Control
     {
         var inner = InnerRect();
         var list = ListRect();
-        return new Rectangle(list.Right + 16, BodyTop, Math.Max(120, inner.Right - list.Right - 16), ListRect().Height);
+        return new Rectangle(list.Right + Px(10), BodyTop, Math.Max(120, inner.Right - list.Right - Px(10)), list.Height);
     }
 
     private int RowsHeight(int count) =>
         count <= 0 ? RowH : count * RowH + (count - 1) * RowGap;
 
     /// <summary>Chiều cao cần thiết: hàng tab + danh sách (tối đa 10 hàng của tab đang chọn) + dòng Xem thêm.</summary>
-    public int PreferredHeightForWidth(int width)
-    {
-        var rows = Math.Max(1, Math.Min(MaxRows, CurrentRows.Count == 0
-            ? (_groups.Values.MaxBy(g => g.Count)?.Count ?? 0)
-            : CurrentRows.Count));
-        return BodyTop + RowsHeight(rows) + 30;
-    }
+    public int ContentHeight => BodyTop + RowsHeight(CurrentRows.Count) + Px(40);
 
     private Rectangle RowRect(int index)
     {
@@ -137,21 +159,37 @@ public sealed class GamesTabControl : Control
         return new Rectangle(list.X, BodyTop + index * (RowH + RowGap), list.Width, RowH);
     }
 
-    private Rectangle TabRect(int index, Font font)
+    private Font TabFont => InnerRect().Width >= Px(890) ? Fonts.Price : Fonts.Nav;
+
+    private readonly Rectangle[] _tabBounds = new Rectangle[Tabs.Length];
+    private Rectangle _tabColumn;
+    private int _tabDpi;
+
+    private Rectangle TabRect(int index)
     {
         var inner = InnerRect();
-        var x = inner.X;
-        for (var i = 0; i < index; i++)
-            x += TextRenderer.MeasureText(Tabs[i].Label, font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width + 28;
-        var w = TextRenderer.MeasureText(Tabs[index].Label, font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width;
-        return new Rectangle(x, 4, w + 16, TabsH - 4);
+        if (_tabColumn == inner && _tabDpi == DeviceDpi) return _tabBounds[index];
+        _tabColumn = inner;
+        _tabDpi = DeviceDpi;
+        var font = TabFont;
+        int gap = Px(24);
+        var widths = Tabs.Select(t => Measure(t.Label, font)).ToArray();
+        bool compact = widths.Sum() + gap * (Tabs.Length - 1) > inner.Width;
+        if (compact) gap = Px(5);
+        int x = inner.X;
+        for (int i = 0; i < widths.Length; ++i)
+        {
+            int width = compact ? Math.Max(1, inner.Width / Tabs.Length - gap) : widths[i];
+            _tabBounds[i] = new Rectangle(x, Px(4), width, TabsH - Px(4));
+            x += width + gap;
+        }
+        return _tabBounds[index];
     }
 
     private int TabIndexAt(Point p)
     {
-        using var font = new Font("Segoe UI", 11.5F, FontStyle.Bold);
         for (var i = 0; i < Tabs.Length; i++)
-            if (TabRect(i, font).Contains(p)) return i;
+            if (TabRect(i).Contains(p)) return i;
         return -1;
     }
 
@@ -167,6 +205,9 @@ public sealed class GamesTabControl : Control
     {
         if (ReferenceEquals(_previewGame, game)) return;
         _previewGame = game;
+        _firstPreviewImage = Rectangle.Empty;
+        _previewSummary = StripHtml(game?.Description);
+        _previewReviews = game is null ? "" : ReviewLine(game);
         LoadPreviewImages(game);
     }
 
@@ -174,22 +215,22 @@ public sealed class GamesTabControl : Control
     {
         foreach (var img in _previewImages) img.Dispose();
         _previewImages.Clear();
-        _previewImagesForId = -1;
+        var version = ++_previewVersion;
         if (game is null || _cache is null) return;
 
         var paths = ParseStringArray(game.ScreenshotsJson);
         if (!string.IsNullOrWhiteSpace(game.CoverImagePath)) paths.Add(game.CoverImagePath);
-        foreach (var path in paths.Take(4))
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
+            if (_previewImages.Count >= 4 || version != _previewVersion || IsDisposed) return;
             var img = await _cache.GetCopyAsync(SteamGameCard.ResolveImagePath(path));
             if (img is null) continue;
-            if (IsDisposed || !ReferenceEquals(_previewGame, game))
+            if (IsDisposed || version != _previewVersion || !ReferenceEquals(_previewGame, game))
             {
                 img.Dispose();
                 return;
             }
             _previewImages.Add(img);
-            _previewImagesForId = game.Id;
             Invalidate(PreviewRect());
         }
     }
@@ -201,6 +242,10 @@ public sealed class GamesTabControl : Control
         var rowIdx = tabIdx >= 0 ? -1 : RowIndexAt(e.Location);
         var onSeeMore = _seeMoreTabRect.Contains(e.Location) || _seeMoreAllRect.Contains(e.Location);
         Cursor = tabIdx >= 0 || rowIdx >= 0 || onSeeMore ? Cursors.Hand : Cursors.Default;
+
+        if (rowIdx >= 0)
+            RowHovered?.Invoke(CurrentRows[rowIdx], RectangleToScreen(RowRect(rowIdx)));
+        else if (_hoverRow >= 0) RowHovered?.Invoke(null, Rectangle.Empty);
 
         if (rowIdx != _hoverRow)
         {
@@ -215,6 +260,7 @@ public sealed class GamesTabControl : Control
         base.OnMouseLeave(e);
         if (_hoverRow >= 0)
         {
+            RowHovered?.Invoke(null, Rectangle.Empty);
             _hoverRow = -1;
             Invalidate();
         }
@@ -228,10 +274,7 @@ public sealed class GamesTabControl : Control
         var tabIdx = TabIndexAt(e.Location);
         if (tabIdx >= 0)
         {
-            _activeTab = Tabs[tabIdx].Key;
-            _hoverRow = -1;
-            SetPreview(CurrentRows.FirstOrDefault());
-            Invalidate();
+            SelectTab(Tabs[tabIdx].Key);
             return;
         }
         if (_seeMoreTabRect.Contains(e.Location))
@@ -249,8 +292,8 @@ public sealed class GamesTabControl : Control
     }
 
     private static int DiscountPercent(GameDto g) =>
-        g.Price > 0 && g.SalePrice.HasValue && g.SalePrice.Value < g.Price
-            ? (int)Math.Round((1 - (double)g.SalePrice.Value / (double)g.Price) * 100)
+        StorePromotion.IsSaleActive(g, DateTime.UtcNow)
+            ? (int)Math.Round((1 - (double)g.SalePrice!.Value / (double)g.Price) * 100)
             : 0;
 
     private static List<string> ParseStringArray(string? json)
@@ -283,221 +326,173 @@ public sealed class GamesTabControl : Control
 
     private static string ReviewLine(GameDto game)
     {
-        if (game.SteamReviewCount < 10) return string.Empty;
-        if (!SteamMeta.TryGetPositiveRatio(game.FrostyKey, out var ratio)) return string.Empty;
-        return $"Đánh giá chung: {ReviewBadge.GetLevelLabelFromPct(ratio * 100)} ({game.SteamReviewCount:N0})";
+        if (game.SteamReviewCount <= 0) return string.Empty;
+        if (game.SteamReviewCount < 10 || !SteamMeta.TryGetPositiveRatio(game.FrostyKey, out var ratio))
+            return $"{game.SteamReviewCount:N0} đánh giá";
+        return $"{ReviewBadge.GetLevelLabelFromPct(ratio * 100)} ({game.SteamReviewCount:N0})";
     }
 
-    private static void DrawCropped(Graphics g, Image img, Rectangle bounds)
+    private const TextFormatFlags Line = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+        TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis |
+        TextFormatFlags.PreserveGraphicsClipping;
+
+    private static int Measure(string text, Font font) =>
+        TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+
+    private int DrawTags(Graphics g, GameDto game, Rectangle area)
     {
-        var scale = Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height);
-        var w = (int)(img.Width * scale);
-        var h = (int)(img.Height * scale);
-        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-        g.DrawImage(img, bounds.X - (w - bounds.Width) / 2, bounds.Y - (h - bounds.Height) / 2, w, h);
+        int x = area.Left, y = area.Top;
+        int height = Fonts.Caption.Height + Px(6), gap = Px(5);
+        using var brush = new SolidBrush(FrostyTheme.ChartTag);
+        foreach (var tag in _tags[game.Id])
+        {
+            int width = Math.Min(area.Width, Measure(tag, Fonts.Caption) + Px(12));
+            if (x + width > area.Right)
+            {
+                if (y != area.Top) break;
+                x = area.Left;
+                y += height + gap;
+            }
+            if (y + height > area.Bottom) return y;
+            var bounds = new Rectangle(x, y, width, height);
+            g.FillRectangle(brush, bounds);
+            TextRenderer.DrawText(g, tag, Fonts.Caption, bounds, FrostyTheme.StoreWhite, Line | TextFormatFlags.HorizontalCenter);
+            x += width + gap;
+        }
+        return x == area.Left ? y : y + height;
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(FrostyTheme.Page);
-        var inner = InnerRect();
-
-        using var tabFont = new Font("Segoe UI", 11.5F, FontStyle.Bold);
-        using var titleFont = new Font("Segoe UI", 14F, FontStyle.Bold);
-        using var subFont = new Font("Segoe UI", 9.5F);
-        using var pillFont = new Font("Segoe UI", 8.5F);
-        using var chipFont = new Font("Segoe UI", 9F, FontStyle.Bold);
-        using var oldFont = new Font("Segoe UI", 9F, FontStyle.Strikeout);
-        using var finalFont = new Font("Segoe UI", 11F, FontStyle.Bold);
-        using var linkFont = new Font("Segoe UI", 9.5F, FontStyle.Underline);
-
-        // Hàng tab với gạch chân khi chọn.
+        g.Clear(BackColor);
+        var fonts = Fonts;
         for (var i = 0; i < Tabs.Length; i++)
         {
-            var rect = TabRect(i, tabFont);
+            var rect = TabRect(i);
             var active = Tabs[i].Key == _activeTab;
-            TextRenderer.DrawText(g, Tabs[i].Label, tabFont,
-                new Rectangle(rect.X + 8, 6, rect.Width - 16, 22),
-                active ? Color.White : FrostyTheme.TextMuted,
-                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, Tabs[i].Label, TabFont, rect,
+                active ? FrostyTheme.StoreWhite : FrostyTheme.Text, Line | TextFormatFlags.HorizontalCenter);
             if (active)
             {
-                using var brush = new SolidBrush(FrostyTheme.NavUnderline);
-                g.FillRectangle(brush, rect.X + 8, TabsH - 1, rect.Width - 16, 2);
+                using var brush = new SolidBrush(FrostyTheme.StoreAction);
+                g.FillRectangle(brush, rect.X, rect.Bottom - Px(3), rect.Width, Px(3));
             }
         }
 
         var rows = CurrentRows;
         var list = ListRect();
-        var rowsH = RowsHeight(Math.Max(1, rows.Count));
-
+        var rowsH = RowsHeight(rows.Count);
         if (rows.Count == 0)
+            TextRenderer.DrawText(g, "Chưa có game trong mục này.", fonts.Body, RowRect(0), FrostyTheme.TextMuted, Line);
+        for (int i = 0; i < rows.Count; i++)
         {
-            TextRenderer.DrawText(g, "Chưa có game trong mục này.", subFont,
-                new Rectangle(list.X + 8, BodyTop + 10, list.Width - 16, 20),
-                FrostyTheme.TextMuted, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            var row = RowRect(i);
+            if (!e.ClipRectangle.IntersectsWith(row)) continue;
+            DrawRow(g, rows[i], row, rows[i].Id == _previewGame?.Id);
         }
 
-        for (var i = 0; i < rows.Count; i++)
+        int x = list.Right, y = BodyTop + rowsH + Px(6);
+        Rectangle MoreButton(string text)
         {
-            var game = rows[i];
-            var rect = RowRect(i);
-            var bg = i == _hoverRow ? Color.FromArgb(32, 45, 57) : Color.FromArgb(22, 32, 45);
-            using (var brush = new SolidBrush(bg))
-                g.FillRectangle(brush, rect);
-
-            var thumb = new Rectangle(rect.X + 6, rect.Y + 7, 138, 58);
-            if (_rowImages.TryGetValue(game.Id, out var img) && img is not null)
-                DrawCropped(g, img, thumb);
-            else
-                GeneratedCover.Draw(g, thumb, game.Title);
-
-            var textX = thumb.Right + 10;
-            var textW = rect.Right - 118 - textX;
-            TextRenderer.DrawText(g, game.Title, titleFont,
-                new Rectangle(textX, rect.Y + 6, Math.Max(10, textW), 20),
-                Color.White, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-
-            var parts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(game.Platform)) parts.Add(game.Platform.Trim());
-            if (!string.IsNullOrWhiteSpace(game.ReleaseDate)) parts.Add($"Ngày phát hành: {game.ReleaseDate.Trim()}");
-            if (parts.Count > 0)
-            {
-                TextRenderer.DrawText(g, string.Join(" · ", parts), subFont,
-                    new Rectangle(textX, rect.Y + 28, Math.Max(10, textW), 16),
-                    FrostyTheme.TextMuted, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            }
-
-            var pillX = textX;
-            var pillY = rect.Y + 48;
-            foreach (var genre in game.GenreNames.Take(3))
-            {
-                var tw = TextRenderer.MeasureText(genre, pillFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width;
-                var pillW = tw + 12;
-                if (pillX + pillW > rect.Right - 118) break;
-                using (var brush = new SolidBrush(FrostyTheme.PanelSoft))
-                    g.FillRectangle(brush, pillX, pillY, pillW, 17);
-                TextRenderer.DrawText(g, genre, pillFont,
-                    new Rectangle(pillX + 6, pillY + 1, tw, 15), FrostyTheme.Text,
-                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-                pillX += pillW + 4;
-            }
-
-            // Khối giá bên phải: chip % / giá gốc gạch / giá cuối.
-            var pct = DiscountPercent(game);
-            var effective = pct > 0 ? game.SalePrice!.Value : game.Price;
-            var priceX = rect.Right - 112;
-            if (pct > 0)
-            {
-                var chipText = $"-{pct}%";
-                var chipW = TextRenderer.MeasureText(chipText, chipFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width + 10;
-                using (var brush = new SolidBrush(FrostyTheme.DiscountBg))
-                    g.FillRectangle(brush, rect.Right - 6 - chipW, rect.Y + 8, chipW, 18);
-                TextRenderer.DrawText(g, chipText, chipFont,
-                    new Rectangle(rect.Right - 6 - chipW + 5, rect.Y + 9, chipW - 10, 16),
-                    FrostyTheme.Lime, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                TextRenderer.DrawText(g, FrostyTheme.FormatPrice(game.Price), oldFont,
-                    new Rectangle(priceX, rect.Y + 28, 106, 15), FrostyTheme.TextMuted,
-                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.Right);
-            }
-            TextRenderer.DrawText(g, effective <= 0 ? "Miễn phí" : FrostyTheme.FormatPrice(effective), finalFont,
-                new Rectangle(priceX, rect.Y + (pct > 0 ? 44 : 22), 106, 18),
-                effective <= 0 ? Color.White : FrostyTheme.Lime,
-                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.Right);
+            int width = Math.Min(list.Width * 2 / 5, Measure(text, fonts.SmallBold) + Px(24));
+            var rect = new Rectangle(x - width, y, width, Px(24));
+            using var fill = new SolidBrush(FrostyTheme.StoreNavText);
+            g.FillRectangle(fill, rect);
+            TextRenderer.DrawText(g, text, fonts.SmallBold, rect, FrostyTheme.StorePrice, Line | TextFormatFlags.HorizontalCenter);
+            x = rect.Left - Px(8);
+            return rect;
         }
+        _seeMoreAllRect = MoreButton("Tất cả game");
+        _seeMoreTabRect = MoreButton(Tabs.First(t => t.Key == _activeTab).Label);
+        TextRenderer.DrawText(g, "Xem thêm", fonts.Body, new Rectangle(list.Left, y, Math.Max(1, x - list.Left), Px(24)),
+            FrostyTheme.Text, Line | TextFormatFlags.Right);
 
-        // Dòng Xem thêm dưới danh sách (cả hai đoạn đều mở trang Khám phá thật).
-        var seeY = BodyTop + rowsH + 6;
-        var activeLabel = Tabs.First(t => t.Key == _activeTab).Label;
-        var seeX = list.X + 8;
-        var prefix = "Xem thêm  ";
-        TextRenderer.DrawText(g, prefix, subFont,
-            new Rectangle(seeX, seeY, 70, 16), FrostyTheme.TextMuted, TextFormatFlags.NoPadding);
-        seeX += 70;
-        var tabLinkW = TextRenderer.MeasureText(activeLabel, linkFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width;
-        _seeMoreTabRect = new Rectangle(seeX, seeY, tabLinkW, 16);
-        TextRenderer.DrawText(g, activeLabel, linkFont, _seeMoreTabRect, FrostyTheme.Text, TextFormatFlags.NoPadding);
-        seeX += tabLinkW + 8;
-        TextRenderer.DrawText(g, "hoặc", subFont, new Rectangle(seeX, seeY, 30, 16), FrostyTheme.TextMuted, TextFormatFlags.NoPadding);
-        seeX += 38;
-        var allText = "Tất cả game";
-        var allW = TextRenderer.MeasureText(allText, linkFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width;
-        _seeMoreAllRect = new Rectangle(seeX, seeY, allW, 16);
-        TextRenderer.DrawText(g, allText, linkFont, _seeMoreAllRect, FrostyTheme.Text, TextFormatFlags.NoPadding);
-
-        // Ô xem trước 35%.
         var preview = PreviewRect();
         preview.Height = rowsH;
-        using (var brush = new SolidBrush(FrostyTheme.Panel))
-            g.FillRectangle(brush, preview);
+        if (_previewGame is not null && e.ClipRectangle.IntersectsWith(preview))
+            DrawPreview(g, preview, _previewGame);
+    }
 
-        if (_previewGame is not null)
+    private Rectangle Thumbnail(Rectangle row) =>
+        new(row.X, row.Y, Math.Min(row.Height * 460 / 215, row.Width * 28 / 100), row.Height);
+
+    internal Rectangle TrailerBounds(Rectangle row, Rectangle viewport)
+    {
+        // Khi ảnh đầu tiên đã cuộn khỏi màn hình, phát ngay trong ảnh nhỏ của hàng.
+        if (!_firstPreviewImage.IsEmpty && viewport.Contains(RectangleToScreen(_firstPreviewImage)))
+            return _firstPreviewImage;
+        return Thumbnail(row);
+    }
+
+    private void DrawRow(Graphics g, GameDto game, Rectangle rect, bool active)
+    {
+        var fonts = Fonts;
+        using var bg = new SolidBrush(active ? FrostyTheme.ChartActive : FrostyTheme.ChartRow);
+        g.FillRectangle(bg, rect);
+        var thumb = Thumbnail(rect);
+        if (_rowImages.TryGetValue(game.Id, out var img) && img is not null)
+            FrostyTheme.DrawStoreImage(g, img, thumb);
+        else GeneratedCover.Draw(g, thumb, game.Title);
+
+        int pct = DiscountPercent(game);
+        int textX = thumb.Right + Px(12);
+        int textW = Math.Max(1, rect.Right - textX - Px(12));
+        int y = rect.Y + Px(7);
+        TextRenderer.DrawText(g, game.Title, fonts.Section, new Rectangle(textX, y, textW, fonts.Section.Height),
+            FrostyTheme.StoreWhite, Line);
+        y += fonts.Section.Height + Px(4);
+        TextRenderer.DrawText(g, string.Join(", ", _tags[game.Id].Take(5)), fonts.Body,
+            new Rectangle(textX, y, textW, fonts.Body.Height), FrostyTheme.Text, Line);
+        var release = ReleaseDate(game) is { } date ? date.ToString("dd/MM/yyyy") : game.ReleaseDate;
+        var meta = string.Join(" · ", new[] {
+            string.IsNullOrWhiteSpace(release) ? null : $"Phát hành: {release}", game.Platform}
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
+        int priceW = Math.Min(Px(208), textW);
+        int bottom = rect.Bottom - Px(7);
+        TextRenderer.DrawText(g, meta, fonts.Caption, new Rectangle(textX, bottom - fonts.Caption.Height,
+            Math.Max(1, textW - priceW), fonts.Caption.Height), FrostyTheme.BuyBoxText, Line);
+        DealsGridControl.DrawPrice(g, new Rectangle(rect.Right - priceW - Px(7), y, priceW, bottom - y), game, pct, DeviceDpi);
+    }
+
+    private void DrawPreview(Graphics g, Rectangle area, GameDto game)
+    {
+        using var border = new SolidBrush(FrostyTheme.ChartActive);
+        g.FillRectangle(border, area);
+        area.Inflate(-Px(10), -Px(10));
+        using var bg = new SolidBrush(FrostyTheme.ChartPanel);
+        g.FillRectangle(bg, area);
+        var media = area;
+        area.Inflate(-Px(8), -Px(8));
+        int y = area.Top;
+        var fonts = Fonts;
+        void AddLine(string text, Font font, Color color, int lines = 1)
         {
-            var game = _previewGame;
-            var px = preview.X + 12;
-            var pw = preview.Width - 24;
-            var y = preview.Y + 10;
-
-            TextRenderer.DrawText(g, game.Title, titleFont,
-                new Rectangle(px, y, pw, 22), Color.White,
-                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-            y += 26;
-
-            var desc = StripHtml(game.Description);
-            if (desc.Length > 0)
-            {
-                var descRect = new Rectangle(px, y, pw, 42);
-                TextRenderer.DrawText(g, desc, subFont, descRect, FrostyTheme.Text,
-                    TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
-                y += 46;
-            }
-
-            var review = ReviewLine(game);
-            if (review.Length > 0)
-            {
-                TextRenderer.DrawText(g, review, subFont,
-                    new Rectangle(px, y, pw, 16), FrostyTheme.Lime,
-                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-                y += 20;
-            }
-
-            var pillX = px;
-            var pillY = y;
-            foreach (var genre in game.GenreNames.Take(6))
-            {
-                var tw = TextRenderer.MeasureText(genre, pillFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width;
-                var pillW = tw + 12;
-                if (pillX + pillW > preview.Right - 12)
-                {
-                    pillX = px;
-                    pillY += 22;
-                }
-                if (pillY > preview.Bottom - 30) break;
-                using (var brush = new SolidBrush(FrostyTheme.PanelSoft))
-                    g.FillRectangle(brush, pillX, pillY, pillW, 17);
-                TextRenderer.DrawText(g, genre, pillFont,
-                    new Rectangle(pillX + 6, pillY + 1, tw, 15), FrostyTheme.Text,
-                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-                pillX += pillW + 4;
-            }
-            y = pillY + 26;
-
-            var thumbsTop = Math.Max(y, preview.Y + 120);
-            var thumbAreaH = preview.Bottom - 10 - thumbsTop;
-            if (thumbAreaH > 40 && _previewImages.Count > 0)
-            {
-                var count = Math.Min(4, _previewImages.Count);
-                var thumbH = Math.Min((thumbAreaH - (count - 1) * 6) / count, pw * 9 / 16);
-                if (thumbH > 24)
-                {
-                    for (var i = 0; i < count; i++)
-                    {
-                        var thumbRect = new Rectangle(px, thumbsTop + i * (thumbH + 6), pw, thumbH);
-                        DrawCropped(g, _previewImages[i], thumbRect);
-                    }
-                }
-            }
+            if (text.Length == 0 || y + font.Height > area.Bottom) return;
+            int h = Math.Min(lines * font.Height, area.Bottom - y);
+            var flags = lines == 1 ? Line : TextFormatFlags.WordBreak | TextFormatFlags.NoPadding |
+                TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.PreserveGraphicsClipping;
+            TextRenderer.DrawText(g, text, font, new Rectangle(area.X, y, area.Width, h), color, flags);
+            y += h + Px(6);
+        }
+        bool longTitle = Measure(game.Title, fonts.Price) > area.Width;
+        AddLine(game.Title, fonts.Price, FrostyTheme.StoreWhite, longTitle ? 2 : 1);
+        AddLine(_previewSummary, fonts.Body, FrostyTheme.Text, longTitle ? 1 : 2);
+        AddLine(_previewReviews, fonts.Body, FrostyTheme.Accent);
+        y = DrawTags(g, game, Rectangle.FromLTRB(area.Left, y, area.Right, area.Bottom)) + Px(10);
+        _firstPreviewImage = Rectangle.Empty;
+        int gap = Px(7);
+        int available = media.Bottom - y;
+        // Ít hàng hoặc ít ảnh thì chỉ dùng số ảnh đủ chỗ, không ép thành các dải mỏng.
+        int count = Math.Min(_previewImages.Count, (available + gap) / (media.Width * 2 / 5 + gap));
+        if (count <= 0) return;
+        int height = Math.Min((available - (count - 1) * gap) / count, media.Width * 10 / 16);
+        for (int i = 0; i < count; i++)
+        {
+            var bounds = new Rectangle(media.X, y, media.Width, height);
+            if (i == 0) _firstPreviewImage = bounds;
+            if (g.IsVisible(bounds)) FrostyTheme.DrawStoreImage(g, _previewImages[i], bounds);
+            y = bounds.Bottom + gap;
         }
     }
 

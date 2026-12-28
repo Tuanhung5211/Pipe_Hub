@@ -104,6 +104,23 @@ namespace Pipe_Hub.DAL.Migrations
                     b.ToTable("Achievements", (string)null);
                 });
 
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.BuildChunk", b =>
+                {
+                    b.Property<int>("BuildId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("BuildId", "Sequence");
+
+                    b.ToTable("BuildChunks");
+                });
+
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.CartItem", b =>
                 {
                     b.Property<int>("Id")
@@ -291,6 +308,9 @@ namespace Pipe_Hub.DAL.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("Channel")
                         .HasColumnType("int");
 
@@ -304,11 +324,32 @@ namespace Pipe_Hub.DAL.Migrations
                     b.Property<int>("GameId")
                         .HasColumnType("int");
 
+                    b.Property<long?>("PackageBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PackageHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PackageName")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<string>("PatchNotes")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<string>("Rejection")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ScheduledAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SubmittedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<DateTime?>("UpdatedAt")
@@ -400,6 +441,89 @@ namespace Pipe_Hub.DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("Genres", (string)null);
+                });
+
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.InGameItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("GameId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameId");
+
+                    b.ToTable("InGameItems", (string)null);
+                });
+
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.InGameItemSale", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BuyerUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("InGameItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.Property<DateTime>("SoldAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerUserId");
+
+                    b.HasIndex("InGameItemId");
+
+                    b.HasIndex("SoldAt");
+
+                    b.ToTable("InGameItemSales", (string)null);
                 });
 
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.Language", b =>
@@ -497,7 +621,12 @@ namespace Pipe_Hub.DAL.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<decimal>("TotalAmount")
@@ -1008,11 +1137,18 @@ namespace Pipe_Hub.DAL.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("CanPublish")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Country")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime2");
 
                     b.Property<string>("Email")
@@ -1222,6 +1358,15 @@ namespace Pipe_Hub.DAL.Migrations
                     b.Navigation("Game");
                 });
 
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.BuildChunk", b =>
+                {
+                    b.HasOne("Pipe_Hub.DAL.Entities.GameBuild", null)
+                        .WithMany()
+                        .HasForeignKey("BuildId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.CartItem", b =>
                 {
                     b.HasOne("Pipe_Hub.DAL.Entities.Game", "Game")
@@ -1305,6 +1450,36 @@ namespace Pipe_Hub.DAL.Migrations
                     b.Navigation("Game");
 
                     b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.InGameItem", b =>
+                {
+                    b.HasOne("Pipe_Hub.DAL.Entities.Game", "Game")
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+                });
+
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.InGameItemSale", b =>
+                {
+                    b.HasOne("Pipe_Hub.DAL.Entities.User", "Buyer")
+                        .WithMany()
+                        .HasForeignKey("BuyerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pipe_Hub.DAL.Entities.InGameItem", "Item")
+                        .WithMany("Sales")
+                        .HasForeignKey("InGameItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Buyer");
+
+                    b.Navigation("Item");
                 });
 
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.LogEntry", b =>
@@ -1527,6 +1702,11 @@ namespace Pipe_Hub.DAL.Migrations
                     b.Navigation("Reviews");
 
                     b.Navigation("Wishlists");
+                });
+
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.InGameItem", b =>
+                {
+                    b.Navigation("Sales");
                 });
 
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.Order", b =>

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Helpers;
+using Pipe_Hub.UI.Controls;
 
 namespace Pipe_Hub.UI.Forms.Publisher;
 
@@ -16,9 +17,14 @@ public class BuildEditForm : Form
     private readonly BuildDto? _existingBuild;
     private readonly bool _isEdit;
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int? SavedId { get; private set; }
+
     private TextBox _txtVersion = null!;
     private ComboBox _cboChannel = null!;
     private TextBox _txtPatchNotes = null!;
+    private CancellationTokenSource? _saving;
+    private string? _uploadPath;
     private TextBox _txtFilePath = null!;
     private Button _btnSave = null!;
     private Button _btnCancel = null!;
@@ -41,114 +47,84 @@ public class BuildEditForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoValidate = AutoValidate.EnableAllowFocusChange;
 
-        Text = _isEdit ? "Pipe Hub — Sửa build" : "Pipe Hub — Thêm build";
+        Text = _isEdit ? "Sửa bản nháp" : "Tạo bản nháp";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        Font = new Font("Segoe UI", 9F);
-
-        _errorProvider = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink };
-
-        var lblTitle = new Label
+        MaximizeBox = MinimizeBox = false;
+        ClientSize = new Size(680, 500);
+        _errorProvider = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink, ContainerControl = this };
+        var fonts = FrostyTheme.StoreText(DeviceDpi);
+        Font = fonts.Body;
+        var table = new TableLayoutPanel
         {
-            Text = _isEdit ? "SỬA BUILD" : "THÊM BUILD",
-            Font = new Font("Segoe UI", 14F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(0, 120, 215),
-            TextAlign = ContentAlignment.MiddleCenter,
-            Location = new Point(0, 15),
-            Size = new Size(460, 32)
+            Dock = DockStyle.Fill, Padding = new Padding(22), ColumnCount = 2, RowCount = 7
         };
-
-        var controls = new List<Control> { lblTitle };
-
-        int y = 65;
-        const int labelX = 30, inputX = 160, inputW = 270, rowH = 34;
-
-        // Phiên bản
-        controls.Add(new Label { Text = "Phiên bản:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _txtVersion = new TextBox
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (var height in new[] { 46, 40, 40, 0, 42, 68, 44 })
+            table.RowStyles.Add(height == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, height));
+        var heading = new Label { Text = Text, Font = fonts.DetailTitle, Dock = DockStyle.Fill, ForeColor = FrostyTheme.StoreWhite };
+        table.Controls.Add(heading, 0, 0);
+        table.SetColumnSpan(heading, 2);
+        void Field(int row, string title, Control input)
         {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25),
-            MaxLength = 50,
-            Text = _existingBuild?.Version ?? string.Empty
-        };
-        _txtVersion.Validating += TxtVersion_Validating;
-        controls.Add(_txtVersion);
-        y += rowH;
-
-        // Kênh phát hành
-        controls.Add(new Label { Text = "Kênh:", Location = new Point(labelX, y), Size = new Size(125, 25) });
-        _cboChannel = new ComboBox
-        {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25),
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        _cboChannel.Items.AddRange(new object[] { "Stable", "Beta" });
-        _cboChannel.SelectedIndex = 0;
-        if (_isEdit && _existingBuild is not null)
-        {
-            var index = _cboChannel.Items.IndexOf(_existingBuild.Channel);
-            if (index >= 0) _cboChannel.SelectedIndex = index;
+            table.Controls.Add(new Label { Text = title, Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 0) }, 0, row);
+            input.Dock = DockStyle.Fill;
+            input.AccessibleName = title;
+            table.Controls.Add(input, 1, row);
         }
-        controls.Add(_cboChannel);
-        y += rowH;
-
-        // Ghi chú bản cập nhật (multiline)
-        controls.Add(new Label { Text = "Ghi chú:", Location = new Point(labelX, y), Size = new Size(125, 25) });
+        _txtVersion = new TextBox { MaxLength = 50, Text = _existingBuild?.Version ?? "", PlaceholderText = "Ví dụ 1.0.0" };
+        _txtVersion.Validating += TxtVersion_Validating;
+        Field(1, "Phiên bản", _txtVersion);
+        _cboChannel = new DarkChoiceBox { DarkFrame = true, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
+        _cboChannel.Items.AddRange(["Stable", "Beta"]);
+        _cboChannel.SelectedItem = _existingBuild?.Channel ?? "Stable";
+        Field(2, "Kênh phát hành", _cboChannel);
         _txtPatchNotes = new TextBox
         {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 90),
-            Multiline = true,
-            ScrollBars = ScrollBars.Vertical,
-            Text = _existingBuild?.PatchNotes ?? string.Empty
+            Multiline = true, AcceptsReturn = true, MaxLength = 4000, ScrollBars = ScrollBars.Vertical,
+            Text = _existingBuild?.PatchNotes ?? "", PlaceholderText = "Nội dung cập nhật để người chơi đọc trên cửa hàng"
         };
-        controls.Add(_txtPatchNotes);
-        y += 90 + 8;
-
-        // Đường dẫn file
-        controls.Add(new Label { Text = "Đường dẫn file:", Location = new Point(labelX, y), Size = new Size(125, 25) });
+        Field(3, "Ghi chú cập nhật", _txtPatchNotes);
         _txtFilePath = new TextBox
         {
-            Location = new Point(inputX, y),
-            Size = new Size(inputW, 25),
-            MaxLength = 500,
-            Text = _existingBuild?.FilePath ?? string.Empty
+            ReadOnly = true, Text = _existingBuild?.PackageName ?? "",
+            PlaceholderText = "Chưa có bộ cài · chỉ đăng ghi chú"
         };
-        controls.Add(_txtFilePath);
-        y += rowH + 8;
-
-        // Buttons
-        _btnSave = new Button
+        var file = new Panel();
+        var browse = new FrostyButton(secondary: true) { Dock = DockStyle.Right, Text = "Chọn tệp", Width = 106 };
+        browse.Click += (_, _) =>
         {
-            Text = "Lưu",
-            Location = new Point(inputX, y),
-            Size = new Size(120, 32),
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
+            using var dialog = new OpenFileDialog { Title = "Chọn bộ cài để tải lên", CheckFileExists = true,
+                Filter = "Bộ cài Windows và game ZIP|*.exe;*.msi;*.zip" };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            _uploadPath = dialog.FileName;
+            _txtFilePath.Text = $"{dialog.SafeFileName}   ·   {PackageDisplay.Size(new FileInfo(dialog.FileName).Length)}";
         };
+        _txtFilePath.Dock = DockStyle.Fill;
+        file.Controls.AddRange([_txtFilePath, browse]);
+        Field(4, "Tải bộ cài lên", file);
+        var hint = new Label
+        {
+            Dock = DockStyle.Fill, ForeColor = FrostyTheme.TextMuted,
+            Text = "Lưu nháp sẽ tải tệp lên (EXE, MSI, ZIP tối đa 1 GiB). ZIP có nhiều tệp chạy cần game.exe ở thư mục gốc. Chỉ bản Stable đã phát hành mới cho phép tải về."
+        };
+        table.Controls.Add(hint, 0, 5);
+        table.SetColumnSpan(hint, 2);
+        _btnSave = new FrostyButton(primary: true) { Text = "Lưu nháp", Dock = DockStyle.Right, Width = 132 };
         _btnSave.Click += BtnSave_Click;
-
-        _btnCancel = new Button
-        {
-            Text = "Hủy",
-            Location = new Point(inputX + 130, y),
-            Size = new Size(120, 32)
-        };
-        _btnCancel.Click += (s, e) => Close();
-
-        controls.Add(_btnSave);
-        controls.Add(_btnCancel);
-
+        _btnCancel = new FrostyButton { Text = "Hủy", Dock = DockStyle.Right, Width = 100, CausesValidation = false, DialogResult = DialogResult.Cancel };
+        var actions = new Panel { Dock = DockStyle.Fill };
+        actions.Controls.AddRange([_btnCancel, _btnSave]);
+        table.Controls.Add(actions, 1, 6);
         AcceptButton = _btnSave;
         CancelButton = _btnCancel;
-
-        ClientSize = new Size(460, y + 60);
-        Controls.AddRange(controls.ToArray());
+        Controls.Add(table);
+        Load += (_, _) =>
+        {
+            DarkScrollPanel.ApplyDarkScrollTheme(_txtPatchNotes);
+            DarkScrollPanel.ApplyDarkScrollTheme(_cboChannel);
+        };
     }
 
     private void TxtVersion_Validating(object? sender, CancelEventArgs e)
@@ -161,12 +137,20 @@ public class BuildEditForm : Form
 
     private async void BtnSave_Click(object? sender, EventArgs e)
     {
-        if (!ValidateChildren()) return;
+        if (_saving != null || !ValidateChildren()) return;
 
         var version = _txtVersion.Text.Trim();
         var channel = _cboChannel.SelectedItem?.ToString() ?? "Stable";
         var patchNotes = _txtPatchNotes.Text.Trim();
-        var filePath = _txtFilePath.Text.Trim();
+        var filePath = _existingBuild?.FilePath;
+        using var cts = new CancellationTokenSource();
+        _saving = cts;
+        var progress = new Progress<int>(p =>
+        {
+            if (!IsDisposed && _saving == cts) _btnSave.Text = $"Tải lên {p}%";
+        });
+        var upload = _uploadPath == null ? null : new PackageUpload(_uploadPath, progress, cts.Token);
+        _txtFilePath.Parent!.Enabled = _txtVersion.Enabled = _txtPatchNotes.Enabled = _cboChannel.Enabled = false;
 
         await this.RunSafeAsync(async () =>
         {
@@ -176,29 +160,40 @@ public class BuildEditForm : Form
                 _btnSave.Text = "Đang lưu...";
 
                 var result = _isEdit
-                    ? await _buildService.UpdateBuildAsync(_existingBuild!.Id, version, channel, patchNotes, filePath)
-                    : await _buildService.CreateBuildAsync(_gameId, version, channel, patchNotes, filePath);
+                    ? await _buildService.UpdateBuildAsync(_existingBuild!.Id, version, channel, patchNotes, filePath, upload)
+                    : await _buildService.CreateBuildAsync(_gameId, version, channel, patchNotes, filePath, upload);
 
                 if (!result.IsSuccess)
                 {
-                    MessageBox.Show(result.ErrorMessage ?? "Lưu build thất bại.", "Thông báo",
+                    MessageBox.Show(result.ErrorMessage ?? "Lưu bản nháp thất bại.", "Thông báo",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
+                SavedId = _existingBuild?.Id ?? (result as Pipe_Hub.BLL.Common.Result<BuildDto>)?.Data?.Id;
+                _saving = null;
                 DialogResult = DialogResult.OK;
                 Close();
             }
             finally
             {
+                _saving = null;
+                _txtFilePath.Parent!.Enabled = _txtVersion.Enabled = _txtPatchNotes.Enabled = _cboChannel.Enabled = true;
                 _btnSave.Enabled = true;
-                _btnSave.Text = "Lưu";
+                _btnSave.Text = "Lưu nháp";
             }
         });
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (_saving != null)
+        {
+            _saving.Cancel();
+            DialogResult = DialogResult.None;
+            e.Cancel = true;
+            return;
+        }
         // Cho phép đóng form dù validation đang fail
         AutoValidate = AutoValidate.Disable;
         base.OnFormClosing(e);

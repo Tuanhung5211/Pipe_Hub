@@ -1,4 +1,5 @@
 using Pipe_Hub.BLL.Interfaces;
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Shared;
@@ -10,6 +11,11 @@ public class ChatForm : Form
 {
     private readonly IChatService _chatService;
 
+    private readonly TableLayoutPanel _prompts = new()
+    {
+        Dock = DockStyle.Top, ColumnCount = 3, RowCount = 1, Height = 62,
+        Padding = new Padding(8, 8, 8, 8), BackColor = FrostyTheme.PanelSoft, Tag = FrostyTheme.StoreStyled
+    };
     private FlowLayoutPanel _flowMessages = null!;
     private TextBox _txtInput = null!;
     private Button _btnSend = null!;
@@ -23,7 +29,7 @@ public class ChatForm : Form
         FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
 
         // Tin nhắn chào mừng của Bot
-        AppendMessage("Xin chào! Tôi là trợ lý ảo. Bạn cần giúp gì?", isUser: false);
+        AppendMessage("Chào bạn! Mình là Frosty. Bạn muốn tìm hiểu điều gì về Pipe Hub?", isUser: false);
     }
 
     private void InitializeComponents()
@@ -33,115 +39,90 @@ public class ChatForm : Form
         Text = "Trợ lý ảo Pipe Hub";
         ClientSize = new Size(600, 700);
         StartPosition = FormStartPosition.CenterParent;
-        Font = new Font("Segoe UI", 9F);
-
-        // ===== Khung chứa tin nhắn =====
+        Font = FrostyTheme.UiFont;
         _flowMessages = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
-            AutoScroll = true,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            BackColor = Color.White,
-            Padding = new Padding(5)
+            Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, BackColor = FrostyTheme.PanelSoft, Tag = FrostyTheme.StoreStyled,
+            Padding = new Padding(12)
         };
-
-        // Căn lại bong bóng của User khi form đổi kích thước
-        _flowMessages.Resize += (s, e) =>
-        {
-            foreach (Control ctrl in _flowMessages.Controls)
-            {
-                if (ctrl.Tag?.ToString() == "user")
-                {
-                    var rightMargin = Math.Max(10, _flowMessages.ClientSize.Width - ctrl.PreferredSize.Width - 25);
-                    ctrl.Margin = new Padding(rightMargin, 10, 10, 10);
-                }
-            }
-        };
-
-        // ===== Panel nhập tin (Bottom, Height 60) =====
-        var pnlInput = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 60,
-            Padding = new Padding(10),
-            BackColor = Color.FromArgb(245, 245, 245)
-        };
-
-        _btnSend = new Button
-        {
-            Text = "Gửi",
-            Dock = DockStyle.Right,
-            Width = 80,
-            BackColor = Color.FromArgb(0, 120, 215),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
+        DarkScrollPanel.ApplyDarkScrollTheme(_flowMessages);
+        _flowMessages.ClientSizeChanged += (_, _) => AlignMessages();
+        var input = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 68, ColumnCount = 2, RowCount = 1,
+            Padding = new Padding(12), BackColor = FrostyTheme.SearchToolbar, Tag = FrostyTheme.StoreStyled };
+        input.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        input.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+        input.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _btnSend = new FrostyButton(secondary: true) { Text = "Gửi", Dock = DockStyle.Fill };
         _btnSend.Click += BtnSend_Click;
-
-        _txtInput = new TextBox
-        {
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 11F)
-        };
+        _txtInput = new TextBox { Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Font = FrostyTheme.BodyFont, BackColor = FrostyTheme.StoreSearch, ForeColor = FrostyTheme.StoreWhite,
+            PlaceholderText = "Nhập câu hỏi và nhấn Enter để gửi", BorderStyle = BorderStyle.FixedSingle };
         _txtInput.KeyDown += TxtInput_KeyDown;
-
-        pnlInput.Controls.Add(_txtInput);
-        pnlInput.Controls.Add(_btnSend);
-
-        // ===== Thanh trạng thái =====
-        // T14 mục 1: chỉ giữ StatusStrip của MainForm.
-        _statusStrip = new StatusStrip { Dock = DockStyle.Bottom, Visible = false };
-        _lblStatus = new ToolStripStatusLabel("Sẵn sàng")
-        {
-            Spring = true,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
+        input.Controls.Add(_txtInput, 0, 0);
+        input.Controls.Add(_btnSend, 1, 0);
+        _statusStrip = new StatusStrip { Visible = false };
+        _lblStatus = new ToolStripStatusLabel("Sẵn sàng");
         _statusStrip.Items.Add(_lblStatus);
-
-        Controls.Add(_flowMessages);
-        Controls.Add(pnlInput);
-        Controls.Add(_statusStrip);
+        foreach (var (title, question) in new[]
+        {
+            ("Mua trò chơi", "Làm thế nào để mua trò chơi và xem game trong thư viện?"),
+            ("Nạp tiền vào ví", "Làm thế nào để nạp tiền vào ví Pipe Hub?"),
+            ("Hoàn tiền", "Tôi có thể yêu cầu hoàn tiền cho đơn hàng bằng cách nào?")
+        })
+        {
+            _prompts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 3));
+            var prompt = new FrostyButton { Text = title, Dock = DockStyle.Fill, AccessibleDescription = question };
+            prompt.Click += (_, _) =>
+            {
+                _txtInput.Text = question;
+                _txtInput.SelectionStart = question.Length;
+                _txtInput.Focus();
+            };
+            _prompts.Controls.Add(prompt);
+        }
+        var tools = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(10, 5, 10, 5),
+            BackColor = FrostyTheme.PanelSoft, Tag = FrostyTheme.StoreStyled };
+        var support = new FrostyButton { Text = "Trung tâm hỗ trợ", Dock = DockStyle.Right, Width = 190 };
+        support.Click += (_, _) => (TopLevelControl as Pipe_Hub.UI.Forms.Main.MainForm)?.OpenSupportPage();
+        tools.Controls.Add(new Label { Text = "Tránh gửi mật khẩu, mã xác minh hoặc mã kích hoạt game.",
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            Font = FrostyTheme.StoreText(DeviceDpi).Caption, ForeColor = FrostyTheme.TextMuted });
+        tools.Controls.Add(support);
+        Controls.AddRange([_flowMessages, _prompts, input, tools, _statusStrip]);
+        Load += (_, _) =>
+        {
+            support.Visible = TopLevelControl is Pipe_Hub.UI.Forms.Main.MainForm;
+            var status = WorkspaceStyle.Heading(this, Text, 1040);
+            status.Text = _lblStatus.Text;
+            _lblStatus.TextChanged += (_, _) => status.Text = _lblStatus.Text;
+        };
     }
 
-    /// <summary>
-    /// Thêm 1 bong bóng chat: User → phải (LightBlue), Bot → trái (LightGray).
-    /// </summary>
+    private void AlignMessages()
+    {
+        int width = Math.Max(200, _flowMessages.ClientSize.Width - _flowMessages.Padding.Horizontal - 16);
+        _flowMessages.SuspendLayout();
+        foreach (Control message in _flowMessages.Controls)
+        {
+            message.MaximumSize = new Size(width * 3 / 4, 0);
+            int offset = message.Tag is "user" ? Math.Max(0, width - message.PreferredSize.Width) : 0;
+            message.Margin = new Padding(offset, 6, 0, 6);
+        }
+        _flowMessages.ResumeLayout();
+    }
+
     private void AppendMessage(string text, bool isUser)
     {
-        var lblMessage = new Label
+        var message = new Label
         {
-            Text = text,
-            MaximumSize = new Size(400, 0),
-            AutoSize = true,
-            Padding = new Padding(10),
-            BackColor = isUser ? Color.LightBlue : Color.LightGray,
-            ForeColor = Color.Black,
-            Font = new Font("Segoe UI", 10F)
+            AutoSize = true, UseMnemonic = false, Text = text, Padding = new Padding(14, 10, 14, 10),
+            Font = FrostyTheme.BodyFont, BackColor = isUser ? FrostyTheme.StoreTab : FrostyTheme.StoreSearch,
+            ForeColor = FrostyTheme.StoreWhite, Tag = isUser ? "user" : "bot"
         };
-
-        var bubble = new Panel
-        {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = isUser ? DockStyle.Right : DockStyle.Left,
-            Margin = new Padding(10)
-        };
-        bubble.Tag = isUser ? "user" : "bot";
-        bubble.Controls.Add(lblMessage);
-
-        _flowMessages.Controls.Add(bubble);
-
-        // FlowLayoutPanel xếp con theo cell (Dock Right/Left không tự căn phải),
-        // nên đẩy bong bóng của User sang phải bằng Margin trái.
-        if (isUser)
-        {
-            var rightMargin = Math.Max(10, _flowMessages.ClientSize.Width - bubble.PreferredSize.Width - 25);
-            bubble.Margin = new Padding(rightMargin, 10, 10, 10);
-        }
-
-        bubble.PerformLayout();
-        _flowMessages.ScrollControlIntoView(bubble);
+        _flowMessages.Controls.Add(message);
+        AlignMessages();
+        _flowMessages.ScrollControlIntoView(message);
     }
 
     private async void BtnSend_Click(object? sender, EventArgs e)
@@ -163,7 +144,7 @@ public class ChatForm : Form
     private async Task SendMessageAsync()
     {
         var text = _txtInput.Text.Trim();
-        if (text.Length == 0)
+        if (text.Length == 0 || !_btnSend.Enabled)
         {
             return;
         }
@@ -171,6 +152,7 @@ public class ChatForm : Form
         AppendMessage(text, isUser: true);
         _txtInput.Clear();
 
+        _prompts.Visible = false;
         _btnSend.Enabled = false;
         _lblStatus.Text = "Đang trả lời...";
 
@@ -179,14 +161,17 @@ public class ChatForm : Form
             await this.RunSafeAsync(async () =>
             {
                 var reply = await _chatService.GetResponseAsync(text);
-                AppendMessage(reply, isUser: false);
+                if (!IsDisposed) AppendMessage(reply, isUser: false);
             });
         }
         finally
         {
-            _btnSend.Enabled = true;
-            _lblStatus.Text = "Sẵn sàng";
-            _txtInput.Focus();
+            if (!IsDisposed)
+            {
+                _btnSend.Enabled = true;
+                _lblStatus.Text = "Sẵn sàng";
+                _txtInput.Focus();
+            }
         }
     }
 }

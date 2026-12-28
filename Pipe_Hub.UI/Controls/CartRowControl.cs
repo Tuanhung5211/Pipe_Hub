@@ -1,157 +1,123 @@
-using System.Drawing.Drawing2D;
+using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Controls;
 
-/// <summary>
-/// Hàng giỏ hàng tự vẽ (T11 Bước 1, thay GameRowControl cho riêng Giỏ hàng):
-/// ảnh bìa 184x69 trái, tên game chiếm toàn bộ bề rộng còn lại sau khi trừ đúng
-/// bề rộng đo của khối giá và liên kết "Xóa", giá phải, liên kết Xóa ở mép phải.
-/// Hover đổi nền theo SearchRowBg (đậm dần); thiếu ảnh dùng GeneratedCover.
-/// </summary>
+/// <summary>Mỗi dòng giữ ảnh, giá, trạng thái bán và thao tác riêng cho một game.</summary>
 public sealed class CartRowControl : UserControl
 {
-    private readonly PictureBox _cover = new() { Location = new Point(8, 2), Size = new Size(184, 69), SizeMode = PictureBoxSizeMode.Normal };
-    private readonly Font _titleFont = new("Segoe UI", 11F, FontStyle.Bold);
-    private readonly Font _priceFont = new("Segoe UI", 11F, FontStyle.Bold);
-    private readonly Font _deleteFont = FrostyTheme.UiFont;
-    private bool _hovered;
-    private string _title = string.Empty;
-    private decimal _unitPrice;
-    private string? _coverPath;
+    private readonly PictureBox _cover = new() { Dock = DockStyle.Left };
+    private readonly Label _title;
+    private readonly Label _status;
+    private readonly PriceBlock _price = new();
+    private readonly Button _move;
+    private readonly Button _delete;
+    private readonly Panel _body = new() { Dock = DockStyle.Fill };
+    private readonly Panel _actions = new() { Dock = DockStyle.Bottom };
 
     public event Action<int>? DeleteClicked;
+    internal event Action<int>? GameClicked;
+    internal event Action<int>? MoveClicked;
     public int GameId { get; private set; }
 
     public CartRowControl()
     {
-        Height = FrostyTheme.SearchRowHeight;
-        BackColor = FrostyTheme.SearchRowBgSolid;
-        Cursor = Cursors.Hand;
-        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-
-        _cover.Paint += Cover_Paint;
-        Controls.Add(_cover);
-
-        MouseEnter += (_, _) => SetHovered(true);
-        MouseLeave += (_, _) => SetHovered(false);
-    }
-
-    public void Bind(int gameId, string title, decimal unitPrice, string? coverImagePath, ImageCache cache)
-    {
-        GameId = gameId;
-        _title = title;
-        _unitPrice = unitPrice;
-        _coverPath = coverImagePath;
-        _ = cache.LoadIntoAsync(_cover, CapsulePath(coverImagePath));
-        Invalidate();
-    }
-
-    private void SetHovered(bool hovered)
-    {
-        if (_hovered == hovered) return;
-        _hovered = hovered;
-        BackColor = hovered ? FrostyTheme.AccentDark : FrostyTheme.SearchRowBgSolid;
-        Invalidate();
-        _cover.Invalidate();
-    }
-
-    private static string? CapsulePath(string? cover)
-    {
-        if (string.IsNullOrWhiteSpace(cover)) return null;
-        var capsule = cover.Replace("cover.jpg", "capsule_616x353.jpg");
-        return SteamGameCard.ResolveImagePath(capsule) is not null ? capsule : cover;
-    }
-
-    private Rectangle DeleteRect
-    {
-        get
+        Tag = FrostyTheme.StoreStyled;
+        AutoScaleMode = AutoScaleMode.None;
+        BackColor = FrostyTheme.SearchResult;
+        DoubleBuffered = true;
+        var fonts = FrostyTheme.StoreText(DeviceDpi);
+        _title = new Label { Font = fonts.Section, ForeColor = FrostyTheme.StoreWhite, AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Cursor = Cursors.Hand };
+        _status = new Label { Font = fonts.Caption, AutoEllipsis = true, UseMnemonic = false };
+        _move = Link("Chuyển sang Yêu thích");
+        _delete = Link("Xóa");
+        _move.Click += (_, _) => MoveClicked?.Invoke(GameId);
+        _delete.Click += (_, _) => DeleteClicked?.Invoke(GameId);
+        _actions.Controls.AddRange([_move, _delete]);
+        _body.Controls.AddRange([_title, _status, _price, _actions]);
+        Controls.AddRange([_body, _cover]);
+        _cover.Width = Px(222);
+        _cover.Cursor = Cursors.Hand;
+        _cover.Paint += (_, e) =>
         {
-            var w = TextRenderer.MeasureText("Xóa", _deleteFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width + 16;
-            return new Rectangle(ClientSize.Width - 12 - w, (ClientSize.Height - 28) / 2, w, 28);
-        }
-    }
-
-    private Rectangle PriceRect
-    {
-        get
+            var bounds = _cover.ClientRectangle;
+            if (_cover.Image is not { } image)
+            {
+                GeneratedCover.Draw(e.Graphics, bounds, _title.Text);
+                return;
+            }
+            // Giữ trọn logo ở mép bìa, kể cả khi tỷ lệ ảnh khác khung.
+            var scale = Math.Min(1.2, Math.Min((double)bounds.Width / image.Width, (double)bounds.Height / image.Height));
+            int w = (int)Math.Round(image.Width * scale);
+            int h = (int)Math.Round(image.Height * scale);
+            e.Graphics.Clear(FrostyTheme.StorePrice);
+            if (w == 0 || h == 0) return;
+            e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+            e.Graphics.DrawImage(image, (bounds.Width - w) / 2, (bounds.Height - h) / 2, w, h);
+        };
+        foreach (var surface in new Control[] { this, _body, _cover, _title, _status, _actions })
         {
-            var text = _unitPrice <= 0 ? "Miễn phí" : $"{_unitPrice:N0}đ";
-            var w = TextRenderer.MeasureText(text, _priceFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width + 8;
-            return new Rectangle(DeleteRect.Left - 12 - w, (ClientSize.Height - 24) / 2, w, 24);
+            surface.Click += (_, _) => GameClicked?.Invoke(GameId);
+            surface.MouseEnter += (_, _) => BackColor = FrostyTheme.StoreTab;
+            surface.MouseLeave += (_, _) =>
+            {
+                if (!ClientRectangle.Contains(PointToClient(Cursor.Position))) BackColor = FrostyTheme.SearchResult;
+            };
         }
+        Resize += (_, _) => _cover.Width = Math.Min(Px(222), Width / 3);
+        _body.Resize += (_, _) => Arrange();
+        Width = Px(720);
+        DpiChangedAfterParent += (_, _) => Arrange();
+        Height = Px(104);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+
+    private Button Link(string text)
     {
-        base.OnPaint(e);
-        e.Graphics.Clear(BackColor);
-
-        // Tên game: toàn bộ phần còn lại sau ảnh bìa tới trước khối giá, căn giữa theo chiều dọc (T13 mục 4).
-        var priceRect = PriceRect;
-        var titleRect = new Rectangle(
-            _cover.Right + 12,
-            (ClientSize.Height - 24) / 2,
-            Math.Max(40, priceRect.Left - 12 - (_cover.Right + 12)),
-            24);
-        var flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
-        TextRenderer.DrawText(e.Graphics, _title, _titleFont, titleRect, FrostyTheme.Text, flags);
-
-        // Giá: căn phải trong PriceRect.
-        var priceText = _unitPrice <= 0 ? "Miễn phí" : $"{_unitPrice:N0}đ";
-        TextRenderer.DrawText(e.Graphics, priceText, _priceFont, priceRect,
-            _unitPrice <= 0 ? FrostyTheme.Text : FrostyTheme.Lime,
-            flags | TextFormatFlags.Right);
-
-        // Liên kết Xóa ở mép phải.
-        var deleteRect = DeleteRect;
-        TextRenderer.DrawText(e.Graphics, "Xóa", _deleteFont,
-            new Rectangle(deleteRect.X, deleteRect.Y + 4, deleteRect.Width, 20),
-            _hovered ? Color.White : FrostyTheme.TextMuted,
-            flags | TextFormatFlags.HorizontalCenter);
+        var link = new Button
+        {
+            Dock = DockStyle.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlatStyle = FlatStyle.Flat, Font = FrostyTheme.StoreText(DeviceDpi).Caption,
+            ForeColor = FrostyTheme.StoreAction, Text = text, Cursor = Cursors.Hand,
+            Padding = new Padding(Px(6), 0, Px(6), 0), UseVisualStyleBackColor = false
+        };
+        link.FlatAppearance.BorderSize = 0;
+        link.FlatAppearance.MouseOverBackColor = FrostyTheme.StoreWishlist;
+        return link;
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e)
+    internal void Bind(CartItemDto item, GameDto? game, string? issue, ImageCache cache)
     {
-        // OnPaint tự Clear(BackColor).
+        GameId = item.GameId;
+        _title.Text = AccessibleName = item.Title;
+        _move.Visible = game != null;
+        _move.AccessibleName = $"Chuyển {item.Title} sang Yêu thích";
+        _delete.AccessibleName = $"Xóa {item.Title} khỏi giỏ";
+        _status.Text = issue ?? (item.UnitPrice == 0 ? "Miễn phí  ·  Thêm vào thư viện" :
+            string.IsNullOrWhiteSpace(game?.Platform) ? "Bản kỹ thuật số" : game.Platform);
+        _status.ForeColor = issue == null ? FrostyTheme.TextMuted : FrostyTheme.ReviewNegative;
+        bool sale = game != null && item.UnitPrice < game.Price;
+        _price.SetPrice(sale ? game!.Price : item.UnitPrice, sale ? item.UnitPrice : null);
+        _ = cache.LoadIntoAsync(_cover, item.CoverImagePath);
+        Arrange();
     }
 
-    protected override void OnMouseDown(MouseEventArgs e)
+    private void Arrange()
     {
-        base.OnMouseDown(e);
-        if (DeleteRect.Contains(e.Location))
-            DeleteClicked?.Invoke(GameId);
+        _actions.Height = Px(33);
+        _price.LayoutCheckout(Px(39));
+        int gap = Px(12);
+        _price.Location = new Point(_body.Width - _price.Width - gap, Px(13));
+        int width = Math.Max(1, _price.Left - 2 * gap);
+        _title.SetBounds(gap, Px(6), width, Px(31));
+        _status.SetBounds(gap, _title.Bottom, width, Px(26));
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _titleFont.Dispose();
-            _priceFont.Dispose();
-        }
+        if (disposing) _cover.Image?.Dispose();
         base.Dispose(disposing);
-    }
-
-    private void Cover_Paint(object? sender, PaintEventArgs e)
-    {
-        var bounds = _cover.ClientRectangle;
-        if (_cover.Image is not null)
-        {
-            var img = _cover.Image;
-            if (img.Width > 0 && img.Height > 0 && bounds.Width > 0 && bounds.Height > 0)
-            {
-                var scale = Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height);
-                var w = (int)(img.Width * scale);
-                var h = (int)(img.Height * scale);
-                var x = (bounds.Width - w) / 2;
-                var y = (bounds.Height - h) / 2;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(img, x, y, w, h);
-            }
-            return;
-        }
-
-        GeneratedCover.Draw(e.Graphics, bounds, _title);
     }
 }

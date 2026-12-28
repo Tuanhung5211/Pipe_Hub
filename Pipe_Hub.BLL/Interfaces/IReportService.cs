@@ -11,7 +11,7 @@ public interface IReportService
     /// <summary>Doanh thu N tháng gần nhất (Order Completed), sắp xếp tăng dần theo thời gian.</summary>
     Task<IReadOnlyList<RevenueByMonthDto>> GetRevenueByMonthAsync(int months = 12);
 
-    /// <summary>Số người chơi truy cập (distinct UserId) N ngày gần nhất, sắp xếp tăng dần theo ngày.</summary>
+    /// <summary>Số người chơi khác nhau và đỉnh người chơi đồng thời mỗi ngày, đến ngày gần nhất có dữ liệu.</summary>
     Task<IReadOnlyList<CcuByDayDto>> GetCcuByDayAsync(int days = 7);
 
     /// <summary>Số lượng game (chưa xóa) theo thể loại, sắp xếp giảm dần.</summary>

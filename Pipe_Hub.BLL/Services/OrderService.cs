@@ -10,7 +10,7 @@ using Pipe_Hub.DAL.Enums;
 
 namespace Pipe_Hub.BLL.Services;
 
-public class OrderService : IOrderService
+public partial class OrderService : IOrderService
 {
     private readonly IDbContextFactory<PipeHubDbContext> _contextFactory;
     private readonly CurrentUserContext _currentUser;
@@ -29,7 +29,7 @@ public class OrderService : IOrderService
         _emailService = emailService;
     }
 
-    public async Task<Result<OrderDto>> PurchaseAsync(int gameId, int quantity = 1)
+    public async Task<Result<OrderDto>> PurchaseAsync(int gameId, int quantity = 1, decimal? expectedPrice = null)
     {
         // Validate cơ bản
         if (!_currentUser.UserId.HasValue)
@@ -37,6 +37,7 @@ public class OrderService : IOrderService
             throw new AppException("Bạn chưa đăng nhập.");
         }
 
+        if (!_currentUser.HasPlayerAccess) return Result<OrderDto>.Failure("Chỉ người chơi có thể mua game.");
         if (quantity < 1)
         {
             return Result<OrderDto>.Failure("Số lượng phải ít nhất là 1.");
@@ -50,7 +51,7 @@ public class OrderService : IOrderService
         var userId = _currentUser.UserId.Value;
 
         await using var context = await _contextFactory.CreateDbContextAsync();
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
         int orderId;
 
@@ -75,12 +76,8 @@ public class OrderService : IOrderService
                 return Result<OrderDto>.Failure("Game chưa được duyệt hoặc đã bị ẩn.");
             }
 
-            // 2. Check user đã mua game này chưa (có key Activated không)
-            var hasPurchased = await context.GameKeys
-                .AnyAsync(k => k.GameId == gameId
-                            && k.Status == KeyStatus.Activated
-                            && k.Order != null
-                            && k.Order.UserId == userId);
+            // 2. Check user đã mua game này chưa (đơn Completed — không phụ thuộc mã key)
+            var hasPurchased = await Ownership.OwnsAsync(context, gameId, userId);
 
             if (hasPurchased)
             {
@@ -101,6 +98,12 @@ public class OrderService : IOrderService
             {
                 return Result<OrderDto>.Failure("Giá game không hợp lệ.");
             }
+
+            if (expectedPrice.HasValue && expectedPrice.Value != unitPrice)
+                return Result<OrderDto>.Failure("Giá game đã thay đổi. Hãy kiểm tra lại giá trước khi mua.");
+            if (await context.OrderItems.AnyAsync(i => i.GameId == gameId &&
+                i.Order.UserId == userId && i.Order.Status == OrderStatus.Pending))
+                return Result<OrderDto>.Failure("Game đã có trong đơn chờ thanh toán. Hãy xem Lịch sử đơn hàng.");
 
             var totalAmount = unitPrice * quantity;
 
@@ -126,38 +129,13 @@ public class OrderService : IOrderService
                 OrderCode = orderCode,
                 UserId = userId,
                 TotalAmount = totalAmount,
+                PaymentMethod = "wallet",
                 Status = OrderStatus.Completed,
                 Note = $"Mua '{game.Title}'" + (isOnSale ? " (sale)" : "")
             };
             context.Orders.Add(order);
             await context.SaveChangesAsync();  // Để có order.Id
 
-            // 6. Lấy 1 key Available + gán key atomic (chống 2 người mua cùng lúc)
-            var availableKeyQuery = context.GameKeys
-                .AsNoTracking()
-                .Where(k => k.GameId == gameId && k.Status == KeyStatus.Available);
-
-            var key = await availableKeyQuery.FirstOrDefaultAsync();
-            if (key is null) return Result<OrderDto>.Failure("Game đã hết key.");
-
-            // Cập nhật atomic
-            var rowsAffected = await context.GameKeys
-                .Where(k => k.Id == key.Id && k.Status == KeyStatus.Available)
-                .ExecuteUpdateAsync(s => s
-                    .SetProperty(k => k.Status, KeyStatus.Activated)
-                    .SetProperty(k => k.OrderId, order.Id)
-                    .SetProperty(k => k.ActivatedAt, now));
-
-            if (rowsAffected == 0)
-            {
-                return Result<OrderDto>.Failure("Giao dịch xung đột, vui lòng thử lại.");
-            }
-
-            // 7. Trừ Balance
-            wallet.Balance -= totalAmount;
-            wallet.UpdatedAt = now;
-
-            // 9. Tạo OrderItem
             var orderItem = new OrderItem
             {
                 OrderId = order.Id,
@@ -167,17 +145,21 @@ public class OrderService : IOrderService
             };
             context.OrderItems.Add(orderItem);
 
-            // 10. Tạo Transaction Purchase (Amount ÂM)
-            var txn = new Transaction
+            var allocation = await OrderKeys.AssignAsync(context, order, now);
+            if (!allocation.IsSuccess) return Result<OrderDto>.Failure(allocation.ErrorMessage!);
+            await context.CartItems.Where(c => c.UserId == userId && c.GameId == gameId).ExecuteDeleteAsync();
+
+            if (totalAmount > 0)
             {
-                UserId = userId,
-                WalletId = wallet.Id,
-                Amount = -totalAmount,
-                Type = TransactionType.Purchase,
-                Status = TransactionStatus.Success,
-                Description = $"Mua game '{game.Title}' - đơn {orderCode}"
-            };
-            context.Transactions.Add(txn);
+                wallet.Balance -= totalAmount;
+                wallet.UpdatedAt = now;
+                context.Transactions.Add(new Transaction
+                {
+                    UserId = userId, WalletId = wallet.Id, Amount = -totalAmount,
+                    Type = TransactionType.Purchase, Status = TransactionStatus.Success,
+                    Description = $"Mua game '{game.Title}' - đơn {orderCode}"
+                });
+            }
 
             await context.SaveChangesAsync();  // RowVersion auto-check tại đây
 
@@ -304,19 +286,30 @@ public class OrderService : IOrderService
             throw new AppException($"Không tìm thấy đơn hàng Id = {orderId}.");
         }
 
-        // Player chỉ xem đơn của mình
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher && order.UserId != _currentUser.UserId)
+        // Tài khoản nâng cấp vừa là người mua vừa là nhà phát hành:
+        // đơn của mình luôn xem đủ (không bị cắt item của hãng khác);
+        // đơn của người khác chỉ xem được nếu có game do mình phát hành (chế độ nhà phát hành).
+        var isBuyer = order.UserId == _currentUser.UserId && _currentUser.IsAuthenticated;
+        var isSeller = _currentUser.HasPublisherAccess
+            && order.Items.Any(i => i.Game.PublisherId == _currentUser.UserId);
+
+        if (!_currentUser.IsAdmin && !isBuyer && !isSeller)
         {
             throw new AppException("Bạn không có quyền xem đơn hàng này.");
         }
 
-        // Publisher chỉ xem đơn có chứa game của mình
-        if (_currentUser.IsPublisher
-            && !order.Items.Any(i => i.Game.PublisherId == _currentUser.UserId))
-        {
-            throw new AppException("Bạn không có quyền xem đơn hàng này.");
-        }
+        var dto = order.ToDto();
+        if (isBuyer && _currentUser.HasPlayerAccess) return dto;
+        if (!_currentUser.HasPublisherAccess) return dto;
 
-        return order.ToDto();
+        // Đơn giỏ hàng có thể chứa sản phẩm của nhiều nhà phát hành.
+        var ownIds = order.Items.Where(i => i.Game.PublisherId == _currentUser.UserId)
+            .Select(i => i.GameId).ToHashSet();
+        var items = dto.Items.Where(i => ownIds.Contains(i.GameId)).ToList();
+        return dto with
+        {
+            Items = items, TotalAmount = items.Sum(i => i.Subtotal), Note = null,
+            GameKeys = order.Keys.Where(k => ownIds.Contains(k.GameId)).Select(k => k.Key).ToList()
+        };
     }
 }

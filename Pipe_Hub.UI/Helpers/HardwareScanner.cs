@@ -65,16 +65,6 @@ public static class HardwareScanner
             || System.Text.RegularExpressions.Regex.IsMatch(v, @"arc\s*[ab]\d{3}");
     }
 
-    public static bool LooksIntegrated(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        if (IsDiscreteGpu(name)) return false;
-        var v = name.ToLowerInvariant();
-        return v.Contains("intel") || v.Contains("uhd") || v.Contains("iris")
-            || v.Contains("hd graphics") || v.Contains("arc graphics")
-            || (v.Contains("radeon") && v.Contains("graphics"));
-    }
-
     private static string ReadCpuName()
     {
         try

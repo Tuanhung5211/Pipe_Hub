@@ -33,7 +33,8 @@ public sealed class EditProfileDialog : Form
         MinimizeBox = false;
         Font = FrostyTheme.UiFont;
 
-        _errorProvider = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink };
+        _errorProvider = new ErrorProvider(this) { BlinkStyle = ErrorBlinkStyle.NeverBlink };
+        AutoValidate = AutoValidate.EnableAllowFocusChange;
 
         int y = 20;
         int labelX = 20, inputX = 130, inputW = 320, rowH = 38;
@@ -53,6 +54,11 @@ public sealed class EditProfileDialog : Form
         var lblCountry = new Label { Text = "Quốc gia:", Location = new Point(labelX, y), Size = new Size(100, 25) };
         _txtCountry = new TextBox { Location = new Point(inputX, y), Size = new Size(inputW, 25) };
         _txtCountry.DataBindings.Add(nameof(TextBox.Text), _bindingSource, nameof(ProfileBindingModel.Country), true, DataSourceUpdateMode.OnPropertyChanged);
+        _txtCountry.Validating += (_, e) =>
+        {
+            e.Cancel = _txtCountry.Text.Trim().Length > 100;
+            _errorProvider.SetError(_txtCountry, e.Cancel ? "Quốc gia tối đa 100 ký tự." : "");
+        };
         y += rowH + 10;
 
         _btnSave = new Button
@@ -73,6 +79,7 @@ public sealed class EditProfileDialog : Form
         var btnCancel = new Button
         {
             Text = "Hủy",
+            CausesValidation = false,
             Location = new Point(inputX + inputW - 190, y),
             Size = new Size(90, 32)
         };
@@ -108,10 +115,10 @@ public sealed class EditProfileDialog : Form
             _errorProvider.SetError(_txtEmail, "Vui lòng nhập email.");
             return;
         }
-        if (!ErrorProviderHelper.IsValidEmail(email))
+        if (email.Length > 100 || !ErrorProviderHelper.IsValidEmail(email))
         {
             e.Cancel = true;
-            _errorProvider.SetError(_txtEmail, "Email không hợp lệ.");
+            _errorProvider.SetError(_txtEmail, email.Length > 100 ? "Email tối đa 100 ký tự." : "Email không hợp lệ.");
             return;
         }
         _errorProvider.SetError(_txtEmail, "");
@@ -120,10 +127,10 @@ public sealed class EditProfileDialog : Form
     private void TxtFullName_Validating(object? sender, CancelEventArgs e)
     {
         var fullName = _model.FullName?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(fullName))
+        if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 100)
         {
             e.Cancel = true;
-            _errorProvider.SetError(_txtFullName, "Vui lòng nhập họ tên.");
+            _errorProvider.SetError(_txtFullName, fullName.Length > 100 ? "Họ tên tối đa 100 ký tự." : "Vui lòng nhập họ tên.");
             return;
         }
         _errorProvider.SetError(_txtFullName, "");

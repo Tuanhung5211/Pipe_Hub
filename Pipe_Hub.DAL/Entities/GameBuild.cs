@@ -9,6 +9,14 @@ public class GameBuild : BaseEntity
     public BuildChannel Channel { get; set; } = BuildChannel.Stable;
     public string? PatchNotes { get; set; }
     public string? FilePath { get; set; }
+    public string? PackageName { get; set; }
+    public long? PackageBytes { get; set; }
+    public string? PackageHash { get; set; }
+    public DateTime? SubmittedAt { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public DateTime? ScheduledAt { get; set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(300)]
+    public string? Rejection { get; set; }
     public DateTime? ReleasedAt { get; set; }
 
     public int GameId { get; set; }

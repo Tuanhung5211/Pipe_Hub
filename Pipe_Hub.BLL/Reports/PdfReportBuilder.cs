@@ -1,4 +1,3 @@
-using System.Globalization;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using QuestPDF.Fluent;
@@ -12,83 +11,72 @@ namespace Pipe_Hub.BLL.Reports;
 /// </summary>
 public class PdfReportBuilder : IReportBuilder
 {
-    private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
-
     static PdfReportBuilder()
     {
         // Bắt buộc khai báo license trước khi generate PDF (QuestPDF ≥ 2024.3).
         QuestPDF.Settings.License = LicenseType.Community;
     }
 
-    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null)
-    {
-        return Task.Run(() =>
+    public Task BuildAsync(IReadOnlyList<OrderDto> data, string outputPath, string title = "Báo cáo doanh thu", IProgress<int>? progress = null) =>
+        BuildAsync(new RevenueReport(title, "", false, data.Select(RevenueRow.FromOrder).ToArray()), outputPath, progress);
+
+    public Task BuildAsync(RevenueReport report, string outputPath, IProgress<int>? progress = null) =>
+        Task.Run(() =>
         {
-            Document.Create(container =>
+            Document.Create(container => container.Page(page =>
             {
-                container.Page(page =>
+                page.Size(PageSizes.A4.Landscape());
+                page.Margin(1.5f, Unit.Centimetre);
+                page.DefaultTextStyle(x => x.FontSize(9));
+                page.Header().Column(header =>
                 {
-                    page.Size(PageSizes.A4);
-                    page.Margin(2, Unit.Centimetre);
-                    page.DefaultTextStyle(x => x.FontSize(10));
-
-                    // ==== Header: tiêu đề + ngày xuất ====
-                    page.Header().Column(header =>
-                    {
-                        header.Item()
-                            .Text(title)
-                            .FontSize(18)
-                            .Bold()
-                            .FontColor(Colors.Blue.Darken2);
-
-                        header.Item()
-                            .Text($"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}")
-                            .FontSize(9)
-                            .FontColor(Colors.Grey.Darken1);
-
-                        header.Item()
-                            .PaddingTop(8)
-                            .LineHorizontal(1)
-                            .LineColor(Colors.Grey.Lighten1);
-                    });
-
-                    // ==== Table: Mã đơn | Ngày tạo | Khách hàng | Tổng tiền ====
-                    page.Content().PaddingTop(15).Table(table =>
+                    header.Item().Text(report.Title).FontSize(17).Bold().FontColor(Colors.Blue.Darken2);
+                    if (report.Period.Length > 0) header.Item().Text(report.Period);
+                    header.Item().Text($"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}").FontColor(Colors.Grey.Darken2);
+                });
+                page.Content().PaddingTop(12).Column(content =>
+                {
+                    content.Item().Table(table =>
                     {
                         table.ColumnsDefinition(columns =>
                         {
-                            columns.RelativeColumn(1.2f);
-                            columns.RelativeColumn(1.4f);
-                            columns.RelativeColumn(2f);
-                            columns.RelativeColumn(1.4f);
+                            foreach (var field in report.Columns) columns.RelativeColumn(field.Weight);
                         });
-
                         table.Header(header =>
                         {
-                            header.Cell().Element(HeaderCell).Text("Mã đơn");
-                            header.Cell().Element(HeaderCell).Text("Ngày tạo");
-                            header.Cell().Element(HeaderCell).Text("Khách hàng");
-                            header.Cell().Element(HeaderCell).AlignRight().Text("Tổng tiền");
+                            foreach (var field in report.Columns)
+                            {
+                                var cell = header.Cell().Element(HeaderCell);
+                                if (field.Numeric) cell = cell.AlignRight();
+                                cell.Text(field.Caption);
+                            }
                         });
-
-                        var doneRows = 0;
-                        foreach (var order in data)
+                        int count = 0, percent = 0;
+                        foreach (var row in report.Rows)
                         {
-                            doneRows++;
-                            if (data.Count > 0)
-                                progress?.Report(Math.Min(90, (int)(90.0 * doneRows / data.Count)));
-                            table.Cell().Element(BodyCell).Text(order.OrderCode);
-                            table.Cell().Element(BodyCell).Text(order.CreatedAt.ToString("dd/MM/yyyy HH:mm"));
-                            table.Cell().Element(BodyCell).Text(order.Username);
-                            table.Cell().Element(BodyCell).AlignRight()
-                                .Text(order.TotalAmount.ToString("N0", ViCulture));
+                            foreach (var field in report.Columns)
+                            {
+                                var cell = table.Cell().Element(BodyCell);
+                                if (field.Numeric) cell = cell.AlignRight();
+                                cell.Text(field.Format(row));
+                            }
+                            int next = (int)(90.0 * ++count / report.Rows.Count);
+                            if (next > percent) progress?.Report(percent = next);
                         }
                     });
+                    content.Item().PaddingTop(10).AlignRight()
+                        .Text($"Tổng doanh thu: {report.Total.ToString("N0", RevenueReport.Culture)} đ").Bold().FontSize(11);
                 });
-            }).GeneratePdf(outputPath);
+                page.Footer().AlignCenter().Text(t =>
+                {
+                    t.Span("Trang ");
+                    t.CurrentPageNumber();
+                    t.Span(" / ");
+                    t.TotalPages();
+                });
+            })).GeneratePdf(outputPath);
             progress?.Report(100);
         });
-    }
 
     private static IContainer HeaderCell(IContainer container) =>
         container

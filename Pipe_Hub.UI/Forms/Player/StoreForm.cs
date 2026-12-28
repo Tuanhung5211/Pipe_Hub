@@ -36,6 +36,7 @@ public class StoreForm : BaseCrudForm
             }
         };
 
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "game", "Tìm game  (Ctrl+F)", "Không có game phù hợp");
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 

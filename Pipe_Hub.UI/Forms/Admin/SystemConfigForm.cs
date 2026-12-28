@@ -24,6 +24,8 @@ public class SystemConfigForm : BaseCrudForm
         _btnDelete.Visible = false;
         _btnEdit.Text = "Sửa giá trị";
 
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid,
+            "cấu hình", "Tìm khóa hoặc mô tả", "Không có cấu hình phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 

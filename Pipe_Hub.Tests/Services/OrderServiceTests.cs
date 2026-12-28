@@ -153,9 +153,9 @@ public class OrderServiceTests : IAsyncLifetime
     // Test 2: PurchaseAsync khi game hết key
     // ===========================================================
     [Fact]
-    public async Task PurchaseAsync_WhenNoKeyAvailable_ReturnsFailure()
+    public async Task PurchaseAsync_WhenNoKeyAvailable_StillSucceeds_LikeSteam()
     {
-        // Arrange: chuyển key thành Activated (giả lập đã bán cho user khác)
+        // Arrange: không còn mã key Available (đã bán hết cho người khác)
         await using (var ctx = _factory.CreateDbContext())
         {
             var key = await ctx.GameKeys.FirstAsync(k => k.Id == _keyId);
@@ -165,18 +165,19 @@ public class OrderServiceTests : IAsyncLifetime
 
         var service = new OrderService(_factory, _currentUser, _logService, _emailService);
 
-        // Act
+        // Act: key là phụ, quyền sở hữu vẫn được cấp từ đơn Completed
         var result = await service.PurchaseAsync(_gameId);
 
         // Assert
-        Assert.False(result.IsSuccess);
-        Assert.Contains("key", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
-
-        // Verify: Balance không thay đổi
+        Assert.True(result.IsSuccess, result.ErrorMessage);
         await using (var ctx = _factory.CreateDbContext())
         {
             var wallet = await ctx.Wallets.FirstAsync(w => w.UserId == _userId);
-            Assert.Equal(500_000m, wallet.Balance);
+            Assert.Equal(500_000m - 199_000m, wallet.Balance);
+            var order = await ctx.Orders.SingleAsync();
+            Assert.Equal(OrderStatus.Completed, order.Status);
+            Assert.Single(await ctx.OrderItems.Where(i => i.OrderId == order.Id).ToListAsync());
+            Assert.Empty(await ctx.GameKeys.Where(k => k.OrderId == order.Id).ToListAsync());
         }
     }
 

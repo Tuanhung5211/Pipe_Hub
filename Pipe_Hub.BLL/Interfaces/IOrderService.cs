@@ -3,6 +3,8 @@ using Pipe_Hub.BLL.DTOs;
 
 namespace Pipe_Hub.BLL.Interfaces;
 
+public enum VietQrDecision { Confirm = 1, Reject, Cancel }
+
 public interface IOrderService
 {
     /// <summary>
@@ -10,7 +12,9 @@ public interface IOrderService
     /// Mở transaction, kiểm tra ví/game, trừ tiền, gán key atomic, tạo Order + OrderItem + Transaction.
     /// Trả về OrderDto nếu thành công; Result.Failure nếu thiếu tiền/hết key.
     /// </summary>
-    Task<Result<OrderDto>> PurchaseAsync(int gameId, int quantity = 1);
+    Task<Result<OrderDto>> PurchaseAsync(int gameId, int quantity = 1, decimal? expectedPrice = null);
+
+    Task<Result> ResolveVietQrAsync(int orderId, VietQrDecision decision, string? reason = null);
 
     /// <summary>
     /// Lấy đơn của user hiện tại (Player chỉ xem đơn mình).

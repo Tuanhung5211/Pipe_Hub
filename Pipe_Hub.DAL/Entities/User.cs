@@ -18,6 +18,12 @@ public class User : BaseEntity
     public double? Longitude { get; set; }
 
     public bool IsActive { get; set; } = true;
+    public DateTime? DeletedAt { get; set; }
+
+    /// <summary>
+    /// Đánh dấu Publisher được nâng cấp từ Player. Quyền phát hành được xác định bằng Role.
+    /// </summary>
+    public bool CanPublish { get; set; } = false;
 
     public Wallet? Wallet { get; set; }
 

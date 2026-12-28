@@ -42,27 +42,31 @@ public sealed class ImageCache : IDisposable
         return LoadAndCache(resolvedPath);
     }
 
-    public async Task<Image?> GetCopyAsync(string? resolvedPath)
-    {
-        if (string.IsNullOrWhiteSpace(resolvedPath)) return null;
-        var cached = GetCopy(resolvedPath);
-        if (cached is not null || _disposed) return cached;
-        return await Task.Run(() => LoadAndCache(resolvedPath));
-    }
+    // GetCopy cũng đọc đĩa khi cache chưa có ảnh. Không chạy bước này trên luồng vẽ.
+    public Task<Image?> GetCopyAsync(string? resolvedPath) =>
+        string.IsNullOrWhiteSpace(resolvedPath)
+            ? Task.FromResult<Image?>(null)
+            : Task.Run(() => GetCopy(resolvedPath));
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<PictureBox, Request> _requests = new();
+    private sealed class Request { public int Version; }
 
     /// <summary>Tải ảnh vào PictureBox bất đồng bộ; an toàn khi form đã Dispose giữa chừng.</summary>
     public async Task LoadIntoAsync(PictureBox target, string? path)
     {
+        var request = _requests.GetOrCreateValue(target);
+        int version = ++request.Version;
         var resolved = SteamGameCard.ResolveImagePath(path);
         var img = await GetCopyAsync(resolved);
         if (img is null) return;
-        if (target.IsDisposed)
+        if (target.IsDisposed || version != request.Version)
         {
             img.Dispose();
             return;
         }
-        target.Image?.Dispose();
+        var old = target.Image;
         target.Image = img;
+        old?.Dispose();
     }
 
     private Image? LoadAndCache(string resolvedPath)

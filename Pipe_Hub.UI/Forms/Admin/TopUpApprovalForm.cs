@@ -24,6 +24,8 @@ public class TopUpApprovalForm : BaseCrudForm
         _btnEdit.Text = "Duyệt";
         _btnDelete.Text = "Từ chối";
 
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid,
+            "yêu cầu", "Tìm tên đăng nhập", "Không có yêu cầu nạp tiền phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 

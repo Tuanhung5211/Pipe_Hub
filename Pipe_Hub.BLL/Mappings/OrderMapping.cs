@@ -16,6 +16,7 @@ public static class OrderMapping
             TotalAmount = order.TotalAmount,
             Status = order.Status.ToString(),
             Note = order.Note,
+            PaymentMethod = order.PaymentMethod,
             CreatedAt = order.CreatedAt,
             Items = order.Items?.Select(i => i.ToDto()).ToList() ?? new List<OrderItemDto>(),
             GameKeys = order.Keys?.Select(k => k.Key).ToList() ?? new List<string>()

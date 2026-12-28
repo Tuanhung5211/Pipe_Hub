@@ -27,6 +27,9 @@ public class StorePageForm : BaseCrudForm
         _btnDelete.Visible = false;
         _btnEdit.Text = "Sửa trang game";
 
+        _grid.SelectionChanged += (_, _) => _btnEdit.Enabled = GetSelectedGame() is { Status: not "Pending" };
+        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "game", "Tìm game",
+            "Không tìm thấy game phù hợp", WorkspaceStyle.AdminWidth);
         Load += async (s, e) => await OnRefreshClickedAsync();
     }
 
@@ -45,6 +48,7 @@ public class StorePageForm : BaseCrudForm
             return;
         }
 
+        if (selected.Status == "Pending") return;
         using var dialog = new StorePageEditForm(_gameService, selected);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
@@ -69,9 +73,9 @@ public class StorePageForm : BaseCrudForm
             }
 
             var games = await _gameService.GetByPublisherAsync(publisherId);
+            if (IsDisposed) return;
             _allGames = games.ToList();
-            BindToGrid(_allGames);
-            SetCountLabel(_allGames.Count);
+            OnSearchChanged(_txtSearch.Text);
         });
     }
 
@@ -159,8 +163,8 @@ public class StorePageForm : BaseCrudForm
                 game.Title,
                 hasCover,
                 hasDescription,
-                game.Status,
-                game.UpdatedAt ?? game.CreatedAt);
+                GameManagementForm.Status(game),
+                (game.UpdatedAt ?? game.CreatedAt).ToLocalTime());
         }
     }
 

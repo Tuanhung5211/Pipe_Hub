@@ -30,6 +30,12 @@ public class DebounceTimer : IDisposable
         action?.Invoke();
     }
 
+    public void Cancel()
+    {
+        _timer.Stop();
+        _pendingAction = null;
+    }
+
     public void Dispose()
     {
         _timer.Stop();

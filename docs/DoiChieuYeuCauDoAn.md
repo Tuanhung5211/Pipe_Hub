@@ -7,7 +7,7 @@ Trạng thái: **Có** / **Thiếu** / **Chưa chắc** (mờ về cách chấm 
 
 | # | Yêu cầu | Trạng thái | Bằng chứng (file) |
 |---|---------|-----------|-------------------|
-| 1 | WinForms C#/.NET (không Console/WPF/MAUI/ASP.NET thay lõi) | Có* | `Pipe_Hub.UI/Pipe_Hub.UI.csproj` (net10.0-windows, WinForms). *WebView2 chỉ dùng cho trailer, không thay lõi. |
+| 1 | WinForms C#/.NET (không Console/WPF/MAUI/ASP.NET thay lõi) | Có* | `Pipe_Hub.UI/Pipe_Hub.UI.csproj` (net10.0-windows10.0.19041.0, WinForms). *WebView2 chỉ dùng cho trailer, không thay lõi. |
 | 2 | SQL Server + EF Core Code First + Migrations làm chính | Có | `Pipe_Hub.DAL/Data/PipeHubDbContext.cs`, `Pipe_Hub.DAL/Migrations/` (9 migration) |
 | 2b | Minh họa ADO.NET thuần cho ít nhất một chức năng | Có | `Pipe_Hub.DAL/AdoNet/RevenueAdoRepository.cs` (SqlCommand/SqlDataReader), dùng ở `Pipe_Hub.UI/Forms/Shared/ReportForm.cs` qua `IRevenueAdoRepository` |
 | 3 | Domain nghiệp vụ (bán game) | Có | Toàn bộ solution |
@@ -38,7 +38,7 @@ Trạng thái: **Có** / **Thiếu** / **Chưa chắc** (mờ về cách chấm 
 
 | Chương | Yêu cầu | Trạng thái | Bằng chứng |
 |--------|---------|-----------|------------|
-| Ch.1 | Solution UI/BLL/DAL; ≥2 NuGet ngoài | Có | `Pipe_Hub.slnx`; NuGet: EF Core, ClosedXML, QuestPDF, CsvHelper, Serilog, MailKit, BCrypt.Net-Next, LiveCharts2, GMap.NET, WebView2... |
+| Ch.1 | Solution UI/BLL/DAL; ≥2 NuGet ngoài | Có | `Pipe_Hub.slnx` dùng EF Core, ClosedXML, QuestPDF, CsvHelper, Serilog, MailKit, BCrypt.Net-Next, LiveCharts2 và WebView2. |
 | Ch.2 | ≥3 class nghiệp vụ kế thừa/interface/abstract; LINQ; ≥1 async thật | Có | Interface từng service (`BLL/Interfaces/*`), `BaseCrudForm` abstract, LINQ khắp BLL, async/await toàn bộ truy vấn |
 | Ch.3 | MainForm MDI/MenuStrip; DataGridView binding thật; ≥8 loại control | Có | 135 tham chiếu DataGridView ở Admin/Publisher/Base; control đa dạng (TextBox, ComboBox, DateTimePicker, RadioButton, CheckBox, ListBox, FlowLayoutPanel, PictureBox, WebView2, biểu đồ...). MDI: xem ghi chú mục III. |
 | Ch.3 | DPI | Chưa chắc | `AutoScaleMode.Dpi` có ở nhiều form; chưa kiểm chứng bằng chụp ở 150% trong lượt này (không khởi chạy app). |

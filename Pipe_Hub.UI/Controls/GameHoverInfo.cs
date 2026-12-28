@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Pipe_Hub.BLL.DTOs;
@@ -6,287 +5,224 @@ using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Controls;
 
-/// <summary>
-/// Hộp thông tin game khi rê chuột lên thẻ ở Trang chủ (kiểu popup Steam) — tự vẽ hoàn toàn
-/// trong OnPaint (không dùng control con). Dữ liệu lấy từ GameDto đã tải sẵn cho thẻ,
-/// không truy vấn DB khi rê chuột. Không hiện ngày phát hành/bạn bè (không có dữ liệu thật).
-/// </summary>
+/// <summary>Đo và vẽ bằng cùng phông, cùng DPI và cùng hình chữ nhật.</summary>
 public sealed class GameHoverInfo : Control
 {
-    private const int ContentWidth = 320;
-    private const int ArrowWidth = 10;
-    private const int Pad = 12;
-    private const int MaxDescLines = 6;
-    private static readonly Color Bg = Color.FromArgb(52, 70, 84);        // #344654
-    private static readonly Color ReviewBg = Color.FromArgb(31, 43, 54);  // tối hơn nền hộp
-    private static readonly Color ChipBg = Color.FromArgb(70, 88, 106);
-
-    private readonly Font _nameFont = new("Segoe UI", 14F, FontStyle.Bold);
-    private readonly Font _descFont = new("Segoe UI", 9.5F);
-    private readonly Font _reviewFont = new("Segoe UI", 9F, FontStyle.Bold);
-    private readonly Font _chipFont = new("Segoe UI", 8.5F, FontStyle.Bold);
-
-    private string _title = string.Empty;
-    private List<string> _descLines = new();
-    private string _reviewText = "Chưa có đánh giá";
-    private Color _reviewColor = FrostyTheme.TextMuted;
-    private List<string> _tags = new();
-
-    /// <summary>True khi hộp nằm bên trái thẻ (mũi tên ở mép phải chỉ về thẻ).</summary>
-    [System.ComponentModel.Browsable(false)]
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public bool ArrowOnRight { get; set; }
-
-    /// <summary>Độ lệch dọc (từ mép trên hộp) của điểm giữa mũi tên — form cha căn theo tâm thẻ.</summary>
-    [System.ComponentModel.Browsable(false)]
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public int ArrowOffsetY { get; set; } = 40;
+    private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
+        TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.EndEllipsis;
+    private const TextFormatFlags Paragraph = TextFlags | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl;
+    private const TextFormatFlags Single = TextFlags | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+    // VerticalCenter chỉ dùng để vẽ. Nếu đo trên Size.Empty, GDI trả về nửa chiều cao.
+    private const TextFormatFlags MeasureSingle = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+    private FrostyTheme.StoreFonts Fonts => FrostyTheme.StoreText(DeviceDpi);
+    private string _title = "", _description = "", _review = "";
+    private Color _reviewColor;
+    private string _details = "";
+    private Rectangle _detailsRect;
+    private PictureBox? _picture;
+    private Rectangle _titleRect, _descriptionRect, _reviewRect;
+    private readonly List<(string Text, Rectangle Bounds)> _chips = [];
 
     public GameHoverInfo()
     {
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         TabStop = false;
-        Size = new Size(ContentWidth + ArrowWidth, 160);
+        Tag = FrostyTheme.StoreStyled;
+        BackColor = FrostyTheme.HoverPanel;
     }
 
-    /// <summary>Gán dữ liệu game và tự đo chiều cao theo nội dung.</summary>
-    public void Bind(GameDto game)
+    internal void ShowBeside(GameDto game, Rectangle screenRect, Rectangle? visibleArea = null, bool hasPicture = false)
     {
-        _title = game.Title ?? string.Empty;
-        _descLines = WrapLines(StripHtml(game.Description), _descFont, ContentWidth - Pad * 2, MaxDescLines, ellipsis: true);
+        if (Parent is null || Parent.IsDisposed) return;
+        var card = Parent.RectangleToClient(screenRect);
+        var viewport = visibleArea is { } area
+            ? Rectangle.Intersect(Parent.ClientRectangle, Parent.RectangleToClient(area))
+            : Parent.ClientRectangle;
+        int margin = Px(8), arrow = Px(10), pad = Px(14);
+        viewport.Inflate(-margin, -margin);
+        bool onLeft = viewport.Right - card.Right < Px(350) && card.Left > viewport.Width / 2;
+        int available = onLeft ? card.Left - viewport.Left : viewport.Right - card.Right;
+        int width = Math.Min(Px(350), available);
+        if (width < Px(192) || viewport.Height < Px(120)) { Visible = false; return; }
 
-        // Ô đánh giá: dùng cùng cách tính mức với ReviewBadge trên thẻ (SteamMeta ratio + số lượng Steam).
-        if (game.SteamReviewCount > 0 && SteamMeta.TryGetPositiveRatio(game.FrostyKey, out var ratio))
+        int bodyX = onLeft ? 0 : arrow;
+        int x = bodyX + pad, inner = width - arrow - 2 * pad;
+        _title = game.Title;
+        _description = StripHtml(game.Description);
+        _details = "";
+        _detailsRect = Rectangle.Empty;
+        if (_picture != null) _picture.Visible = false;
+        if (visibleArea != null)
         {
-            var pct = ratio * 100;
-            _reviewText = $"{ReviewBadge.GetLevelLabelFromPct(pct)} ({game.SteamReviewCount:N0})";
-            _reviewColor = ReviewBadge.GetLevelColorFromPct(pct);
+            var now = DateTime.UtcNow;
+            decimal price = StorePromotion.IsSaleActive(game, now) ? game.SalePrice!.Value : game.Price;
+            string? date = StoreCharts.ReleaseDate(game)?.ToString("dd/MM/yyyy") ?? game.ReleaseDate;
+            string cost = price == 0 ? "Miễn phí" : FrostyTheme.FormatPrice(price);
+            _details = string.IsNullOrWhiteSpace(date) ? cost : $"{cost}   ·   Phát hành {date}";
         }
-        else if (game.SteamReviewCount > 0)
+        _review = game.SteamReviewCount > 0 ? $"{game.SteamReviewCount:N0} đánh giá" : "Chưa có đánh giá";
+        _reviewColor = game.SteamReviewCount > 0 ? FrostyTheme.Text : FrostyTheme.TextMuted;
+        if (game.SteamReviewCount > 0 && SteamMeta.TryGetPositiveRatio(game.FrostyKey, out double ratio))
         {
-            _reviewText = $"{game.SteamReviewCount:N0} đánh giá";
-            _reviewColor = FrostyTheme.Text;
-        }
-        else
-        {
-            _reviewText = "Chưa có đánh giá";
-            _reviewColor = FrostyTheme.TextMuted;
+            _review = $"{ReviewBadge.GetLevelLabelFromPct(ratio * 100)} ({game.SteamReviewCount:N0})";
+            _reviewColor = ReviewBadge.GetLevelColorFromPct(ratio * 100);
         }
 
-        _tags = GetTags(game).Take(4).ToList();
-        Size = new Size(ContentWidth + ArrowWidth, MeasureHeight());
+        using var g = CreateGraphics();
+        var fonts = Fonts;
+        int LineHeight(Font font) => TextRenderer.MeasureText(g, "Ấỵ", font, Size.Empty, MeasureSingle).Height;
+        int TextHeight(string text, Font font, int lines)
+        {
+            int line = LineHeight(font);
+            var size = TextRenderer.MeasureText(g, text, font, new Size(inner, int.MaxValue), Paragraph);
+            return Math.Min(size.Height, lines * line) + Px(2);
+        }
+
+        int titleH = TextHeight(_title, fonts.LongTitle, 2);
+        int reviewH = LineHeight(fonts.Nav) + Px(12);
+        int chipH = LineHeight(fonts.SmallBold) + Px(6), gap = Px(6);
+        int cx = 0, cy = 0;
+        _chips.Clear();
+        foreach (var tag in GetTags(game).Select(StoreCharts.DisplayTag).Distinct(StringComparer.OrdinalIgnoreCase).Take(4))
+        {
+            int w = Math.Min(inner, TextRenderer.MeasureText(g, tag, fonts.SmallBold, Size.Empty, MeasureSingle).Width + Px(16));
+            if (cx > 0 && cx + w > inner) { cx = 0; cy += chipH + gap; }
+            if (cy + chipH + 2 * pad + titleH + reviewH + 2 * Px(10) > viewport.Height) break;
+            _chips.Add((tag, new Rectangle(x + cx, cy, w, chipH)));
+            cx += w + gap;
+        }
+
+        int chipsH = _chips.Count == 0 ? 0 : _chips[^1].Bounds.Bottom + Px(10);
+        int spare = viewport.Height - 2 * pad - titleH - reviewH - chipsH - Px(20);
+        _titleRect = new Rectangle(x, pad, inner, titleH);
+        _descriptionRect = Rectangle.Empty;
+        int y = _titleRect.Bottom + Px(8);
+        int detailH = LineHeight(fonts.Caption) + Px(6);
+        if (_details.Length > 0 && spare >= detailH)
+        {
+            _detailsRect = new Rectangle(x, y, inner, detailH);
+            y += detailH;
+            spare -= detailH;
+        }
+        int imageH = inner * 9 / 16;
+        if (hasPicture && spare >= imageH + Px(10))
+        {
+            if (_picture == null)
+            {
+                _picture = new PictureBox { BackColor = FrostyTheme.HoverReview };
+                _picture.Paint += (_, e) =>
+                {
+                    e.Graphics.Clear(_picture.BackColor);
+                    if (_picture.Image is { } image)
+                        FrostyTheme.DrawStoreImage(e.Graphics, image, _picture.ClientRectangle);
+                };
+                Controls.Add(_picture);
+            }
+            _picture.SetBounds(x, y, inner, imageH);
+            _picture.Visible = true;
+            y += imageH + Px(10);
+            spare -= imageH + Px(10);
+        }
+        int lines = Math.Min(hasPicture ? 3 : 6, Math.Max(0, spare - 2) / Math.Max(1, LineHeight(fonts.Body)));
+        if (lines > 0 && _description.Length > 0)
+        {
+            _descriptionRect = new Rectangle(x, y, inner, TextHeight(_description, fonts.Body, lines));
+            y = _descriptionRect.Bottom + Px(10);
+        }
+        _reviewRect = new Rectangle(x, y, inner, reviewH);
+        int height = _reviewRect.Bottom + chipsH + pad;
+        if (height > viewport.Height) { Visible = false; return; }
+        int top = Math.Clamp(card.Top, viewport.Top, viewport.Bottom - height);
+        int tip = Math.Clamp(card.Top + card.Height / 2 - top, Px(16), height - Px(16));
+        var body = new Rectangle(bodyX, 0, width - arrow, height);
+        using var outline = FrostyTheme.RoundedRect(body, Px(7));
+        int edge = onLeft ? body.Right : body.Left;
+        outline.AddPolygon(new Point[] { new(edge, tip - Px(8)), new(onLeft ? width : 0, tip), new(edge, tip + Px(8)) });
+        Bounds = new Rectangle(onLeft ? card.Left - width : card.Right, top, width, height);
+        Region = new Region(outline);
+        BringToFront();
+        Visible = true;
         Invalidate();
     }
 
-    private int MeasureHeight()
+    private int _pictureVersion;
+    internal async Task ShowPictureAsync(ImageCache cache, string path)
     {
-        var innerW = ContentWidth - Pad * 2;
-        var nameH = WrapLines(_title, _nameFont, innerW, int.MaxValue).Count * 20;
-        var descH = _descLines.Count * 16;
-        var tagsH = _tags.Count == 0 ? 0 : MeasureChipRowsHeight(innerW);
-        var h = Pad + nameH + 8;
-        if (descH > 0) h += descH + 10;
-        h += 30; // ô đánh giá
-        if (tagsH > 0) h += 10 + tagsH;
-        return h + Pad;
+        if (_picture is not { Visible: true } pic) return;
+        int version = ++_pictureVersion;
+        var image = await cache.GetCopyAsync(path);
+        if (image == null) return;
+        if (version != _pictureVersion || pic.IsDisposed || !pic.Visible)
+        {
+            image.Dispose();
+            return;
+        }
+        var old = pic.Image;
+        pic.Image = image;
+        old?.Dispose();
     }
 
-    private int MeasureChipRowsHeight(int innerW)
+    internal void ClearPicture()
     {
-        var rows = 1;
-        var x = 0;
-        foreach (var tag in _tags)
-        {
-            var w = ChipWidth(tag);
-            if (x > 0 && x + w > innerW) { rows++; x = 0; }
-            x += w + 6;
-        }
-        return rows * 22 + (rows - 1) * 6;
+        ++_pictureVersion;
+        if (_picture is not { IsDisposed: false } pic) return;
+        var image = pic.Image;
+        pic.Image = null;
+        image?.Dispose();
     }
 
-    private int ChipWidth(string tag) =>
-        TextRenderer.MeasureText(tag, _chipFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width + 16;
-
-    private static List<string> GetTags(GameDto game)
+    protected override void Dispose(bool disposing)
     {
-        var fromJson = ParseStringArray(game.CapsuleTagsJson);
-        if (fromJson.Count > 0) return fromJson;
-        if (game.TagNames is { Count: > 0 }) return game.TagNames.Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
-        return game.GenreNames?.Where(t => !string.IsNullOrWhiteSpace(t)).ToList() ?? new List<string>();
+        if (disposing) ClearPicture();
+        base.Dispose(disposing);
     }
 
-    private static List<string> ParseStringArray(string? json)
+    internal static IEnumerable<string> GetTags(GameDto game)
     {
-        if (string.IsNullOrWhiteSpace(json)) return new List<string>();
-        try
+        string[]? tags = null;
+        if (!string.IsNullOrWhiteSpace(game.CapsuleTagsJson))
         {
-            var parsed = JsonSerializer.Deserialize<List<string>>(json);
-            return parsed?.Where(t => !string.IsNullOrWhiteSpace(t) && !t.Trim().StartsWith("#"))
-                          .Select(t => t.Trim()).ToList() ?? new List<string>();
+            try { tags = JsonSerializer.Deserialize<string[]>(game.CapsuleTagsJson); }
+            catch (JsonException) { }
         }
-        catch
-        {
-            return new List<string>();
-        }
+        return (tags ?? []).Concat(game.TagNames).Concat(game.GenreNames)
+            .Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t.Trim().TrimStart('#')).Where(t => t.Length > 0);
     }
 
     private static string StripHtml(string? html)
     {
-        if (string.IsNullOrWhiteSpace(html)) return string.Empty;
-        var noTags = Regex.Replace(html, "<[^>]*>", " ");
-        var decoded = System.Net.WebUtility.HtmlDecode(noTags);
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        var decoded = System.Net.WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]*>", " "));
         return Regex.Replace(decoded, @"\s+", " ").Trim();
-    }
-
-    /// <summary>Chia văn bản thành các dòng vừa bề rộng; quá maxLines thì cắt và thêm … ở dòng cuối.</summary>
-    private static List<string> WrapLines(string text, Font font, int maxWidth, int maxLines, bool ellipsis = false)
-    {
-        var lines = new List<string>();
-        if (string.IsNullOrWhiteSpace(text)) return lines;
-
-        var current = new StringBuilder();
-        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var candidate = current.Length == 0 ? word : current + " " + word;
-            if (TextRenderer.MeasureText(candidate, font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width <= maxWidth)
-            {
-                current.Append(current.Length == 0 ? word : " " + word);
-                continue;
-            }
-
-            if (current.Length > 0)
-            {
-                lines.Add(current.ToString());
-                current.Clear();
-                if (lines.Count >= maxLines) break;
-            }
-
-            // Từ đơn dài hơn bề rộng: cắt theo ký tự vừa chỗ.
-            var w = word;
-            while (w.Length > 0 && TextRenderer.MeasureText(w, font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width > maxWidth)
-            {
-                var cut = w.Length - 1;
-                while (cut > 1 && TextRenderer.MeasureText(w[..cut], font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width > maxWidth) cut--;
-                lines.Add(w[..cut]);
-                if (lines.Count >= maxLines) { w = string.Empty; break; }
-                w = w[cut..];
-            }
-            current.Append(w);
-        }
-        if (current.Length > 0 && lines.Count < maxLines) lines.Add(current.ToString());
-
-        if (ellipsis && lines.Count >= maxLines && maxLines > 0)
-        {
-            // Còn chữ chưa hiện (vòng lặp đã dừng giữa chừng) → dòng cuối thêm … và cắt vừa bề rộng.
-            var last = lines[^1];
-            while (last.Length > 1 && TextRenderer.MeasureText(last + "…", font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width > maxWidth)
-                last = last[..^1].TrimEnd();
-            lines[^1] = last + "…";
-        }
-        return lines;
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(FrostyTheme.Page);
+        var fonts = Fonts;
+        g.Clear(BackColor);
+        TextRenderer.DrawText(g, _title, fonts.LongTitle, _titleRect, FrostyTheme.StoreWhite, Paragraph);
+        if (!_detailsRect.IsEmpty)
+            TextRenderer.DrawText(g, _details, fonts.Caption, _detailsRect, FrostyTheme.Text, Single);
+        if (!_descriptionRect.IsEmpty)
+            TextRenderer.DrawText(g, _description, fonts.Body, _descriptionRect, FrostyTheme.Text, Paragraph);
 
-        var contentX = ArrowOnRight ? 0 : ArrowWidth;
-        var contentRect = new Rectangle(contentX, 0, ContentWidth, Height);
-        using (var path = FrostyTheme.RoundedRect(contentRect, 8))
-        using (var brush = new SolidBrush(Bg))
+        using var reviewBg = new SolidBrush(FrostyTheme.HoverReview);
+        using var reviewPath = FrostyTheme.RoundedRect(_reviewRect, Px(5));
+        g.FillPath(reviewBg, reviewPath);
+        var reviewText = Rectangle.Inflate(_reviewRect, -Px(10), 0);
+        TextRenderer.DrawText(g, _review, fonts.Nav, reviewText, _reviewColor, Single);
+        using var chipBg = new SolidBrush(FrostyTheme.HoverChip);
+        foreach (var (text, bounds) in _chips)
         {
-            g.FillPath(brush, path);
+            var rect = bounds;
+            rect.Offset(0, _reviewRect.Bottom + Px(10));
+            using var path = FrostyTheme.RoundedRect(rect, Px(4));
+            g.FillPath(chipBg, path);
+            TextRenderer.DrawText(g, text, fonts.SmallBold, Rectangle.Inflate(rect, -Px(5), 0),
+                FrostyTheme.Text, Single | TextFormatFlags.HorizontalCenter);
         }
-
-        // Mũi tên chỉ về phía thẻ.
-        var arrowY = Math.Clamp(ArrowOffsetY, 16, Math.Max(16, Height - 16));
-        using (var brush = new SolidBrush(Bg))
-        {
-            if (ArrowOnRight)
-            {
-                g.FillPolygon(brush, new[]
-                {
-                    new Point(ContentWidth, arrowY - 7), new Point(ContentWidth, arrowY + 7), new Point(ContentWidth + ArrowWidth, arrowY)
-                });
-            }
-            else
-            {
-                g.FillPolygon(brush, new[]
-                {
-                    new Point(contentX + ArrowWidth, arrowY - 7), new Point(contentX + ArrowWidth, arrowY + 7), new Point(contentX, arrowY)
-                });
-            }
-        }
-
-        var innerW = ContentWidth - Pad * 2;
-        var y = Pad;
-
-        // Tên game (đậm, trắng, xuống dòng).
-        foreach (var line in WrapLines(_title, _nameFont, innerW, int.MaxValue))
-        {
-            TextRenderer.DrawText(g, line, _nameFont, new Rectangle(contentX + Pad, y, innerW, 20),
-                Color.White, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-            y += 20;
-        }
-        y += 8;
-
-        // Mô tả tối đa 6 dòng.
-        if (_descLines.Count > 0)
-        {
-            foreach (var line in _descLines)
-            {
-                TextRenderer.DrawText(g, line, _descFont, new Rectangle(contentX + Pad, y, innerW, 16),
-                    FrostyTheme.Text, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                y += 16;
-            }
-            y += 10;
-        }
-
-        // Ô đánh giá nền tối hơn.
-        var reviewRect = new Rectangle(contentX + Pad, y, innerW, 30);
-        using (var path = FrostyTheme.RoundedRect(reviewRect, 6))
-        using (var brush = new SolidBrush(ReviewBg))
-        {
-            g.FillPath(brush, path);
-        }
-        TextRenderer.DrawText(g, _reviewText, _reviewFont,
-            new Rectangle(reviewRect.X + 10, reviewRect.Y, reviewRect.Width - 20, reviewRect.Height),
-            _reviewColor, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        y += 30;
-
-        // Tag chip (tối đa 4).
-        if (_tags.Count > 0)
-        {
-            y += 10;
-            var x = contentX + Pad;
-            var rowRight = contentX + Pad + innerW;
-            foreach (var tag in _tags)
-            {
-                var w = ChipWidth(tag);
-                if (x > contentX + Pad && x + w > rowRight) { x = contentX + Pad; y += 28; }
-                var chipRect = new Rectangle(x, y, w, 22);
-                using (var path = FrostyTheme.RoundedRect(chipRect, 6))
-                using (var brush = new SolidBrush(ChipBg))
-                {
-                    g.FillPath(brush, path);
-                }
-                TextRenderer.DrawText(g, tag, _chipFont, chipRect, FrostyTheme.Text,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
-                x += w + 6;
-            }
-        }
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _nameFont.Dispose();
-            _descFont.Dispose();
-            _reviewFont.Dispose();
-            _chipFont.Dispose();
-        }
-        base.Dispose(disposing);
     }
 }

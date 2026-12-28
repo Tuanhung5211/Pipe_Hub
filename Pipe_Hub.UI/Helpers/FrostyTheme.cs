@@ -23,6 +23,129 @@ public static class FrostyTheme
     public static readonly Color Lime = Color.FromArgb(190, 238, 17);      // #beee11
     public static readonly Color Text = Color.FromArgb(199, 213, 224);    // #c7d5e0 (Steam body text)
     public static readonly Color TextMuted = Color.FromArgb(143, 152, 160); // #8f98a0 (Steam secondary text)
+    internal static readonly Color InputError = Color.FromArgb(255, 159, 146);
+
+    // Thanh điều hướng người chơi và phần đầu trang Cửa hàng.
+    internal static readonly Color[] CategoryTints =
+    [
+        Color.FromArgb(142, 31, 36), Color.FromArgb(151, 90, 17), Color.FromArgb(114, 137, 29),
+        Color.FromArgb(18, 126, 139), Color.FromArgb(72, 34, 134)
+    ];
+    public static readonly Color CampaignBase = Color.FromArgb(14, 33, 54);
+    public static readonly Color Twilight = Color.FromArgb(41, 65, 122);
+    public static readonly Color SkyGlow = Color.FromArgb(70, 169, 186);
+    public static readonly Color DistantPines = Color.FromArgb(27, 69, 104);
+    public static readonly Color Ice = Color.FromArgb(186, 239, 250);
+    internal static readonly Color CampaignSnow = Color.FromArgb(237, 251, 255);
+    internal static readonly Color CampaignHorizon = Color.FromArgb(201, 225, 245);
+    internal static readonly Color CampaignInk = Color.FromArgb(75, 36, 94);
+    internal static readonly Color CampaignBerry = Color.FromArgb(147, 54, 116);
+    internal static readonly Color CampaignShelf = Color.FromArgb(37, 56, 89);
+    public static readonly Color DetailShade = Color.FromArgb(182, Panel);
+    public static readonly Color DetailBackdrop = Color.FromArgb(15, 26, 37);
+    internal static readonly Color DetailToolbar = Color.FromArgb(25, 38, 54);
+    internal static readonly Color DetailAction = Color.FromArgb(26, 159, 255);
+    internal static readonly Color DetailInput = Color.FromArgb(52, 64, 78);
+    internal static readonly Color DetailSide = Color.FromArgb(20, 30, 42);
+    internal static readonly Color DetailRail = Color.FromArgb(48, 63, 79);
+    internal static readonly Color DetailCard = Color.FromArgb(39, 48, 57);
+    internal static readonly Color DetailHint = Color.FromArgb(194, 194, 194);
+    internal static readonly Color DetailHintText = Color.FromArgb(61, 61, 63);
+    public static readonly Color DetailBuyLeft = Color.FromArgb(42, 59, 74);
+    public static readonly Color DetailBuyRight = Color.FromArgb(83, 99, 115);
+    public static readonly Color ChartRow = Color.FromArgb(38, 56, 88);
+    public static readonly Color ChartActive = Color.FromArgb(62, 88, 136);
+    internal static readonly Color ChartPanel = Color.FromArgb(20, 53, 82);
+    internal static readonly Color ChartBackdrop = Color.FromArgb(16, 37, 61);
+    internal static readonly Color ChartTag = Color.FromArgb(64, 91, 136);
+    internal static readonly Color HoverPanel = Color.FromArgb(52, 70, 84);
+    internal static readonly Color HoverReview = Color.FromArgb(31, 43, 54);
+    internal static readonly Color HoverChip = Color.FromArgb(70, 88, 106);
+    internal static readonly Color SearchResult = Color.FromArgb(22, 32, 45);
+    internal static readonly Color SearchToolbar = Color.FromArgb(16, 24, 34);
+    internal static readonly Color SearchFilterHeader = Color.FromArgb(50, 62, 76);
+    internal static readonly Color SearchGlow = Color.FromArgb(34, 64, 91);
+    public static readonly Color ReviewCard = Color.FromArgb(18, 31, 44);
+    public static readonly Color ReviewSelected = Color.FromArgb(33, 57, 78);
+    public static readonly Color StoreNav = Color.FromArgb(23, 29, 37);
+    public static readonly Color StoreNavText = Color.FromArgb(220, 222, 225);
+    public static readonly Color StoreBar = Color.FromArgb(26, 39, 55);
+    public static readonly Color StoreBarEnd = Color.FromArgb(24, 36, 51);
+    public static readonly Color StoreTab = Color.FromArgb(27, 68, 103);
+    public static readonly Color StoreSearch = Color.FromArgb(40, 55, 69);
+    public static readonly Color StoreAction = Color.FromArgb(103, 193, 245);
+    public static readonly Color StoreWishlist = Color.FromArgb(40, 66, 88);
+    public static readonly Color StoreCart = Color.FromArgb(86, 117, 19);
+    public static readonly Color StoreEdge = Color.FromArgb(34, 56, 77);
+    public static readonly Color StoreDivider = Color.FromArgb(47, 61, 75);
+    public static readonly Color StorePanelEnd = Color.FromArgb(23, 33, 45);
+    public static readonly Color StorePrice = Color.FromArgb(10, 15, 21);
+    public static readonly Color StoreDot = Color.FromArgb(89, 97, 106);
+    public static readonly Color StoreDotSelected = Color.FromArgb(210, 211, 212);
+    public static readonly Color StoreWhite = Color.FromArgb(255, 255, 255);
+    public static readonly Color StoreOverlay = Color.FromArgb(205, StorePrice);
+    public static readonly Color StoreShadow = Color.FromArgb(55, Color.Black);
+    public static readonly Font StoreLogoFont = new("Segoe UI", 11F, FontStyle.Bold);
+    // Cùng một cột 1200px trên màn rộng. Giữ mật độ chữ gần mẫu ở 125%,
+    // tiếp tục tăng cỡ hiển thị khi người dùng chọn DPI cao hơn.
+    internal sealed class StoreFonts(float scale)
+    {
+        public readonly Font Campaign = new("Segoe UI Black", 34F * scale);
+        public readonly Font Logo = new("Segoe UI", 11F * scale, FontStyle.Bold);
+        public readonly Font Nav = new("Segoe UI", 9.5F * scale, FontStyle.Bold);
+        public readonly Font SmallBold = new("Segoe UI", 8.5F * scale, FontStyle.Bold);
+        public readonly Font Body = new("Segoe UI", 10F * scale);
+        public readonly Font Section = new("Segoe UI", 11F * scale, FontStyle.Bold);
+        public readonly Font Link = new("Segoe UI", 10F * scale, FontStyle.Underline);
+        public readonly Font DetailTitle = new("Segoe UI Semibold", 19F * scale);
+        public readonly Font ProductTitle = new("Segoe UI Semibold", 23F * scale);
+        public readonly Font ProductBody = new("Segoe UI", 12.5F * scale);
+        public readonly Font ProductCaption = new("Segoe UI", 10F * scale);
+        public readonly Font ProductMenu = new("Segoe UI Semibold", 11.5F * scale);
+        public readonly Font ChartTitle = new("Segoe UI", 26F * scale, FontStyle.Bold);
+        public readonly Font ChartGame = new("Segoe UI", 12F * scale);
+        public readonly Font Caption = new("Segoe UI", 8.5F * scale);
+        public readonly Font OldPrice = new("Segoe UI", 8.5F * scale, FontStyle.Strikeout);
+        public readonly Font Price = new("Segoe UI", 13F * scale, FontStyle.Bold);
+        public readonly Font Title = new("Segoe UI", 18F * scale, FontStyle.Bold);
+        public readonly Font LongTitle = new("Segoe UI", 15F * scale, FontStyle.Bold);
+        public readonly Font Glyph = new("Segoe MDL2 Assets", 10F * scale);
+    }
+
+    private static readonly StoreFonts NormalStoreFonts = new(1F);
+    private static readonly StoreFonts CompactStoreFonts = new(0.84F);
+    internal static StoreFonts StoreText(int dpi) => dpi >= 120 ? CompactStoreFonts : NormalStoreFonts;
+    internal static int StorePixels(int value, int dpi) =>
+        (int)Math.Round(value * Math.Max(1d, dpi / 120d), MidpointRounding.AwayFromZero);
+
+    public const string StoreStyled = "store-styled";
+
+    // Căn theo tâm cửa sổ, chừa cả hai lề đủ chỗ cho thanh cuộn dọc.
+    public static int StoreInset(int width, int dpi) =>
+        Math.Max(24 * dpi / 96, (width - 1200) / 2);
+
+    internal static Rectangle StoreSectionBounds(Control section, int width)
+    {
+        int viewport = section.FindForm()?.ClientSize.Width ?? width;
+        int inset = StoreInset(viewport, section.DeviceDpi);
+        int available = Math.Min(viewport - 2 * inset, width - inset);
+        return new Rectangle(inset, 0, Math.Max(1, available), section.Height);
+    }
+
+    public static void DrawStoreImage(Graphics graphics, Image image, Rectangle bounds, bool alignTop = false)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        var scale = Math.Min(1.2, Math.Max((double)bounds.Width / image.Width, (double)bounds.Height / image.Height));
+        int w = (int)Math.Round(image.Width * scale), h = (int)Math.Round(image.Height * scale);
+        var state = graphics.Save();
+        try
+        {
+            graphics.SetClip(bounds, CombineMode.Intersect);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.DrawImage(image, bounds.X + (bounds.Width - w) / 2, bounds.Y + (alignTop ? 0 : (bounds.Height - h) / 2), w, h);
+        }
+        finally { graphics.Restore(state); }
+    }
 
     // Số đo từ Steam thật (docs/STEAM_REF.md, ref/measurements.json) — đợt 2 T3b/T3c:
     public static readonly Color DiscountBg = Color.FromArgb(76, 107, 34);       // chip khung mua Steam #4c6b22 (đo DOM)
@@ -39,8 +162,6 @@ public static class FrostyTheme
     public static readonly Color GradientSecondaryTop = Color.FromArgb(65, 122, 155); // #417a9b
     public static readonly Color DiscountText = Color.FromArgb(164, 208, 7);          // #a4d007 chữ chip giảm giá
     public static readonly Color SearchBoxBg = Color.FromArgb(39, 72, 97);            // #316282 ở độ mờ ~55% trên nền tối
-    public static readonly Color BuyPanelTop = Color.FromArgb(75, 90, 47);            // #4b5a2f khung mua chi tiết
-    public static readonly Color BuyPanelBottom = Color.FromArgb(36, 47, 31);         // #242f1f
     public static readonly Color NavUnderline = Color.FromArgb(26, 159, 255);         // #1a9fff gạch chân nav đang chọn (PipeWeb)
 
     /// <summary>Chiều rộng cột nội dung dùng chung: ~940px như trang chủ Steam, tối đa 1200px ở màn rộng (STEAM_REF).</summary>
@@ -238,6 +359,38 @@ public static class FrostyTheme
         button.Cursor = Cursors.Hand;
     }
 
+    // Giữ giới hạn, định dạng và phím tăng giảm của NumericUpDown, bỏ nút mũi tên mặc định.
+    private static void ApplyNumberField(NumericUpDown field)
+    {
+        field.BorderStyle = BorderStyle.FixedSingle;
+        field.BackColor = StoreSearch;
+        field.ForeColor = StoreWhite;
+        foreach (Control child in field.Controls)
+        {
+            if (child is TextBox edit)
+            {
+                edit.BorderStyle = BorderStyle.None;
+                edit.BackColor = StoreSearch;
+                edit.ForeColor = StoreWhite;
+            }
+            else
+            {
+                child.Visible = false;
+            }
+        }
+        field.Paint -= PaintNumberField;
+        field.Paint += PaintNumberField;
+    }
+
+    // UpDownBase vẫn dành chỗ cho hai nút dù đã ẩn. Không đổi kích thước ô con trong lúc bố trí.
+    private static void PaintNumberField(object? sender, PaintEventArgs e)
+    {
+        if (sender is not NumericUpDown field) return;
+        using var background = new SolidBrush(StoreSearch);
+        e.Graphics.FillRectangle(background, field.ClientRectangle);
+        ControlPaint.DrawBorder(e.Graphics, field.ClientRectangle, Border, ButtonBorderStyle.Solid);
+    }
+
     public static void ApplyTextBox(TextBoxBase box)
     {
         // Ô tìm Trang chủ (T13 mục 1) tự giữ nền #316282 đã chỉnh ở form cha — không ghi đè về Page.
@@ -278,6 +431,8 @@ public static class FrostyTheme
     /// <summary>Áp theme cho toàn bộ cây control mà không đụng tới handler hay dữ liệu.</summary>
     public static void ApplyAll(Control root)
     {
+        // Giữ kiểu riêng của các nhóm này khi MainForm nhúng trang.
+        if (root.Tag is StoreStyled) return;
         // Bong bóng chat tự vẽ màu riêng theo người gửi — không ghi đè màu nền của chúng.
         if (root.GetType().Name.Contains("Bubble"))
         {
@@ -305,6 +460,9 @@ public static class FrostyTheme
             case TabControl tabs:
                 ApplyTabControl(tabs);
                 break;
+            case NumericUpDown number:
+                ApplyNumberField(number);
+                return;
             case TextBoxBase textBox:
                 ApplyTextBox(textBox);
                 break;
@@ -398,6 +556,7 @@ public static class FrostyTheme
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
+            if (e.ToolStrip is MenuStrip && e.ToolStrip.BackColor == StoreNav) return;
             // T13 mục 5: viền trên của StatusStrip/ToolStrip mặc định vẽ trắng mảnh trong client-area
             // (đo pixel #FFFFFF ở ảnh chụp) — vẽ lại bằng màu Border của theme cho đồng nhất.
             using var pen = new Pen(Border);

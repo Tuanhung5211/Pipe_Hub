@@ -218,3 +218,28 @@ Tong so anh trong 3 thu muc player/admin/publisher sau FINAL-login: 162.
   player/134-final-register.png            Man hinh Dang ky sau sua: theme toi dong bo dang nhap, cot nhan/o nhap thang hang 50/170, nut khong cat chu
 Tong so anh trong 3 thu muc player/admin/publisher sau FINAL-login: 163.
   player/135-perf-store-scrolled.png       Trang chu da cuon (PERF): khong con vet lap ghosting o cot loc/the game sau khi them double-buffer + bilinear + gioi hanbadge song song
+
+Bo sung 27/12/2026 (ban tong hop sau Dot A+B, chup ngam PrintWindow; khong dung lam bang chung loi cuon/hover tren man hinh that):
+  player/136-ab-store-1920.png            Trang chu 1920: banner Mua dong + 3 poster uu dai, nav gach chan, Yeu thich 1 / Gio hang 2
+  player/137-ab-store-1280.png            Trang chu 1280: banner + 3 poster, khong cat nav
+  player/138-ab-store-offers-1920.png     Trang chu cuon 30%: hero "Noi bat & de xuat" (Darkest Dungeon) + dau "Uu dai dac biet"
+  player/139-ab-store-lower-1920.png      Trang chu cuon 55%: luoi uu dai + rail "Goi y dua tren cac game ban choi" + "Ban da choi Terraria"
+  player/149-ab-store-bottom-1920.png     Trang chu cuon 80%: cum tab 65/35 (Moi ra mat / Ban chay nhat / Dang giam gia / Mien phi & Dang noi) + o xem truoc
+  player/140-ab-explore-1920.png          Trang Kham pha 1920: ListBox The loai (8 + Tat ca) + luoi 3 cot, 155 game
+  player/141-ab-explore-1280.png          Trang Kham pha 1280
+  player/142-ab-info-1920.png             Trang Thong tin 1920 (lien ket nhanh + cong nghe)
+  player/143-ab-search-1920.png           Tim kiem / Danh sach anh + Bang (rubric: DataGridView), cot ngay phat hanh
+  player/144-ab-library-1920.png          Thu vien 1920 (7 game, 120,3 gio)
+  player/145-ab-cart-1920.png             Gio hang 1920 (2 game, Green Hell tam het ma)
+  player/148-ab-detail-cyber-1920.png     Chi tiet Cyberpunk 2077 (ngay phat hanh 09/12/2020, nha phat trien CD PROJEKT RED)
+  admin/146-ab-admin-dash-1920.png        Dashboard Admin 1920 (doanh thu 3.863.000d, bieu do tron 7 the loai)
+  publisher/147-ab-pub-dash-1920.png      Dashboard Publisher 1920 (doanh thu 696.000d)
+Tong so anh trong 3 thu muc player/admin/publisher sau ban tong hop: 183.
+  player/150-dual-account-store-1920.png    Tai khoan player1 duoc cap CanPublish: menu + nav ca Player lan Publisher, mac dinh van vao Cua hang
+  player/151-dual-account-publisher-1920.png Cung tai khoan: mo duoc Quan ly game (GAME CUA TOI)
+Tong so anh trong 3 thu muc player/admin/publisher: 185.
+  player/152-steam-ownership-buy-1920.png  Mua Garry's Mod (0 ma key) thanh cong tren ban sao DB: khong con chanh 'Het ma', vi 82.000d
+Tong so anh trong 3 thu muc player/admin/publisher: 186.
+  admin/153-admin-no-bocai-1920.png       Nav Admin sau khi bo tab BO CAI (con DUYET GAME, NGUOI DUNG, DON HANG, BAO CAO, HO TRO)
+  player/154-publisher-role-1920.png      player1 sau nang cap: Vai tro Publisher, van co Cua hang/Vi 202.000d + menu & nav Nha phat hanh
+Tong so anh trong 3 thu muc player/admin/publisher: 188.

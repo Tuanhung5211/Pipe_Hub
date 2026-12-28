@@ -22,7 +22,7 @@ public class SteamGameCard : UserControl
     /// <summary>Di chuột vào thẻ (ảnh bìa) — form cha mở preview trailer.</summary>
     public event EventHandler? HoverStarted;
 
-    /// <summary>Rời khỏi thẻ — form cha tắt preview (sau khoảng trễ chống nhấp nháy).</summary>
+    /// <summary>Form cha kiểm tra vị trí con trỏ trước khi tắt preview.</summary>
     public event EventHandler? HoverEnded;
     private readonly PictureBox _cover = new() { Dock = DockStyle.Top, Height = 118, SizeMode = PictureBoxSizeMode.Normal };
     private readonly ImageCache? _cache;
@@ -166,7 +166,6 @@ public class SteamGameCard : UserControl
         MouseEnter += (_, _) => { _hovered = true; _zoomTimer.Start(); Invalidate(); };
         MouseLeave += (_, _) => { _hovered = false; _zoomTimer.Start(); Invalidate(); };
         _zoomTimer.Tick += ZoomTimer_Tick;
-        _cover.MouseEnter += (s, e) => HoverStarted?.Invoke(this, EventArgs.Empty);
         MouseEnter += (s, e) => HoverStarted?.Invoke(this, EventArgs.Empty);
         MouseLeave += (s, e) => HoverEnded?.Invoke(this, EventArgs.Empty);
 
@@ -205,6 +204,8 @@ public class SteamGameCard : UserControl
     private void AttachClick(Control control)
     {
         control.Click += (_, _) => _onClicked(_gameId);
+        control.MouseEnter += (_, _) => HoverStarted?.Invoke(this, EventArgs.Empty);
+        control.MouseLeave += (_, _) => HoverEnded?.Invoke(this, EventArgs.Empty);
         control.Cursor = Cursors.Hand;
         foreach (Control child in control.Controls) AttachClick(child);
     }

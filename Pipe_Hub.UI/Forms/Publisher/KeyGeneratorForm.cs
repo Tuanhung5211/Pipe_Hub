@@ -129,7 +129,7 @@ public class KeyGeneratorForm : BaseCrudForm
             return;
         }
 
-        int count = PromptKeyCount();
+        int count = Shared.DecisionDialog.KeyCount(this, game.Title);
         if (count <= 0) return;
 
         await this.RunSafeAsync(async () =>
@@ -343,55 +343,6 @@ public class KeyGeneratorForm : BaseCrudForm
         _btnCancelImport.Enabled = busy;
         _progressBar.Visible = busy;
         if (busy) _progressBar.Value = 0;
-    }
-
-    private int PromptKeyCount()
-    {
-        using var dialog = new Form
-        {
-            Text = "Sinh key ngẫu nhiên",
-            ClientSize = new Size(320, 130),
-            StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog,
-            MaximizeBox = false,
-            MinimizeBox = false,
-            Font = new Font("Segoe UI", 9F)
-        };
-
-        var lbl = new Label
-        {
-            Text = "Số lượng key (1 - 1000):",
-            Location = new Point(20, 20),
-            Size = new Size(180, 25)
-        };
-        var nud = new NumericUpDown
-        {
-            Location = new Point(210, 18),
-            Size = new Size(90, 25),
-            Minimum = 1,
-            Maximum = 1000,
-            Value = 100
-        };
-        var btnOk = new Button
-        {
-            Text = "OK",
-            DialogResult = DialogResult.OK,
-            Location = new Point(130, 80),
-            Size = new Size(80, 30)
-        };
-        var btnCancel = new Button
-        {
-            Text = "Hủy",
-            DialogResult = DialogResult.Cancel,
-            Location = new Point(220, 80),
-            Size = new Size(80, 30)
-        };
-
-        dialog.Controls.AddRange(new Control[] { lbl, nud, btnOk, btnCancel });
-        dialog.AcceptButton = btnOk;
-        dialog.CancelButton = btnCancel;
-
-        return dialog.ShowDialog(this) == DialogResult.OK ? (int)nud.Value : 0;
     }
 
     private void ShowQrDialog(string keyValue, byte[] qrBytes)

@@ -14,6 +14,11 @@ namespace Pipe_Hub.UI.Forms.Shared;
 /// </summary>
 public class AiSpecsForm : Form
 {
+    private readonly ImageCache _covers = new(6);
+    private readonly PictureBox _cover = new() { Dock = DockStyle.Left, Width = 210, BackColor = FrostyTheme.DetailBackdrop };
+    private readonly Label _gameTitle = new() { Dock = DockStyle.Top, Height = 40, AutoEllipsis = true, UseMnemonic = false,
+        TextAlign = ContentAlignment.MiddleLeft, ForeColor = FrostyTheme.StoreWhite };
+    private readonly Label _gameInfo = new() { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false, ForeColor = FrostyTheme.Text };
     private readonly IAiService _aiService;
     private readonly IGameService _gameService;
 
@@ -24,6 +29,8 @@ public class AiSpecsForm : Form
     private Label _lblGpuNote = null!;
     private Label _lblHint = null!;
     private TextBox _txtResult = null!;
+    private Label _reportTitle = null!;
+    private string _requirements = "";
     private FrostyButton _btnScan = null!;
     private FrostyButton _btnCheck = null!;
 
@@ -43,85 +50,123 @@ public class AiSpecsForm : Form
 
     private void InitializeComponents()
     {
-        Text = "AI Check Cấu hình PC";
+        Text = "Kiểm tra cấu hình PC";
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(620, 520);
+        ClientSize = new Size(880, 560);
         MinimumSize = new Size(560, 460);
         Font = FrostyTheme.UiFont;
-        AutoScaleMode = AutoScaleMode.Dpi;
-
-        var panel = new FrostyPanel { Dock = DockStyle.Fill, Padding = new Padding(16), AutoScroll = true };
-
-        var lblTitle = new Label
+        AutoScaleMode = AutoScaleMode.None;
+        var panel = new DarkScrollPanel { Dock = DockStyle.Fill, Tag = FrostyTheme.StoreStyled };
+        var settings = new TableLayoutPanel { ColumnCount = 2, RowCount = 7, Dock = DockStyle.Top,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = FrostyTheme.PanelSoft,
+            Padding = new Padding(16) };
+        settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        settings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        ComboBox Field(string label, int col, int row)
         {
-            Text = "Đối chiếu máy của bạn với yêu cầu của game",
-            Location = new Point(16, 10),
-            AutoSize = true,
-            Font = FrostyTheme.HeaderFont
-        };
-
-        var lblGame = new Label { Text = "Game:", Location = new Point(16, 48), AutoSize = true };
-        _cboGame = new ComboBox { Location = new Point(16, 72), Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
-
-        var lblCpu = new Label { Text = "CPU", Location = new Point(16, 112), AutoSize = true };
-        _cboCpu = new ComboBox { Location = new Point(16, 136), Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
+            var title = new Label { AutoSize = true, Text = label, Font = FrostyTheme.HeaderFont,
+                ForeColor = FrostyTheme.Text, Margin = new Padding(7, 6, 7, 5) };
+            var box = new DarkChoiceBox { Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList,
+                FlatStyle = FlatStyle.Flat, BackColor = FrostyTheme.StoreSearch, ForeColor = FrostyTheme.StoreWhite,
+                Margin = new Padding(8, 0, 8, 10), Font = FrostyTheme.BodyFont, AccessibleName = label };
+            DarkScrollPanel.ApplyDarkScrollTheme(box);
+            settings.Controls.Add(title, col, row);
+            settings.Controls.Add(box, col, row + 1);
+            return box;
+        }
+        _cboGame = Field("Trò chơi", 0, 0);
+        _cboRam = Field("Bộ nhớ RAM", 1, 0);
+        _cboCpu = Field("Bộ xử lý CPU", 0, 2);
+        _cboGpu = Field("Card đồ họa GPU", 1, 2);
         _cboCpu.Items.AddRange(CpuOptions);
-
-        var lblGpu = new Label { Text = "GPU", Location = new Point(16, 176), AutoSize = true };
-        _cboGpu = new ComboBox { Location = new Point(16, 200), Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
         _cboGpu.Items.AddRange(GpuOptions);
-
-        _lblGpuNote = new Label
-        {
-            Location = new Point(16, 232),
-            Size = new Size(560, 36),
-            AutoSize = false,
-            ForeColor = FrostyTheme.Lime,
-            Text = ""
-        };
-
-        var lblRam = new Label { Text = "RAM", Location = new Point(16, 272), AutoSize = true };
-        _cboRam = new ComboBox { Location = new Point(16, 296), Width = 560, DropDownStyle = ComboBoxStyle.DropDownList };
         foreach (var ram in RamOptions) _cboRam.Items.Add(ram + " GB");
         _cboRam.SelectedIndex = RamOptions.IndexOf(16);
-
-        _btnScan = new FrostyButton(primary: true)
+        Label Note(int row, Color color)
         {
-            Text = "⚡ Tự động quét máy tôi",
-            Location = new Point(16, 340),
-            Size = new Size(240, 38)
+            var note = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = color, UseMnemonic = false,
+                Margin = new Padding(8, 4, 8, 4), Visible = false };
+            note.TextChanged += (_, _) => note.Visible = note.Text.Length > 0;
+            settings.Controls.Add(note, 0, row);
+            settings.SetColumnSpan(note, 2);
+            return note;
+        }
+        _lblGpuNote = Note(4, FrostyTheme.Accent);
+        _lblHint = Note(6, FrostyTheme.TextMuted);
+        _btnScan = new FrostyButton(secondary: true) { Text = "Tự động quét máy", Dock = DockStyle.Top, Height = 42 };
+        _btnCheck = new FrostyButton(primary: true, buy: true) { Text = "Kiểm tra ngay", Dock = DockStyle.Top, Height = 42 };
+        _btnScan.Margin = _btnCheck.Margin = new Padding(8, 6, 8, 6);
+        _btnScan.Click += (_, _) => RunScan();
+        _btnCheck.Click += async (_, _) => await RunCheckAsync();
+        settings.Controls.Add(_btnScan, 0, 5);
+        settings.Controls.Add(_btnCheck, 1, 5);
+        _reportTitle = new Label { Text = "Yêu cầu hệ thống", Dock = DockStyle.Top,
+            Font = FrostyTheme.SectionTitleFont, Height = 50, ForeColor = FrostyTheme.StoreWhite,
+            TextAlign = ContentAlignment.MiddleLeft };
+        _txtResult = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+            BackColor = FrostyTheme.PanelSoft, ForeColor = FrostyTheme.Text, BorderStyle = BorderStyle.None,
+            Font = FrostyTheme.BodyFont, ScrollBars = ScrollBars.Vertical,
+            Text = "Chọn game và cấu hình, sau đó nhấn Kiểm tra ngay. Bạn cũng có thể tự động quét máy để điền thông tin." };
+        DarkScrollPanel.ApplyDarkScrollTheme(_txtResult);
+        var report = new BufferedPanel { Dock = DockStyle.Fill, Padding = new Padding(16),
+            BackColor = FrostyTheme.PanelSoft };
+        report.Controls.Add(_txtResult);
+        var summary = new BufferedPanel { Dock = DockStyle.Top, Height = 112, BackColor = FrostyTheme.DetailRail };
+        var overview = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 6, 16, 6) };
+        _gameTitle.Font = FrostyTheme.StoreText(DeviceDpi).Price;
+        _gameInfo.Font = FrostyTheme.StoreText(DeviceDpi).Body;
+        _cover.Paint += (_, e) =>
+        {
+            if (_cover.Image is { } art) FrostyTheme.DrawStoreImage(e.Graphics, art, _cover.ClientRectangle);
+            else GeneratedCover.Draw(e.Graphics, _cover.ClientRectangle, _gameTitle.Text);
         };
-        _btnScan.Click += (s, e) => RunScan();
-
-        _btnCheck = new FrostyButton
-        {
-            Text = "Check ngay",
-            Location = new Point(270, 340),
-            Size = new Size(200, 38)
-        };
-        _btnCheck.Click += async (s, e) => await RunCheckAsync();
-
-        _lblHint = new Label { Location = new Point(16, 386), Size = new Size(560, 20), AutoSize = false, Text = "" };
-
-        var lblResult = new Label { Text = "Kết quả", Location = new Point(16, 412), AutoSize = true, Font = FrostyTheme.HeaderFont };
-        _txtResult = new TextBox
-        {
-            Location = new Point(16, 436),
-            Size = new Size(560, 110),
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
-            Text = "Chọn cấu hình rồi bấm \"Check ngay\", hoặc bấm \"Tự động quét máy tôi\" để điền nhanh CPU/GPU/RAM."
-        };
-
-        panel.Controls.AddRange(new Control[]
-        {
-            lblTitle, lblGame, _cboGame, lblCpu, _cboCpu, lblGpu, _cboGpu,
-            _lblGpuNote, lblRam, _cboRam, _btnScan, _btnCheck, _lblHint, lblResult, _txtResult
-        });
+        _cboGame.SelectedIndexChanged += (_, _) => ShowRequirements();
+        foreach (var selector in new[] { _cboRam, _cboCpu, _cboGpu })
+            selector.SelectedIndexChanged += (_, _) =>
+            {
+                if (_requirements.Length > 0) DisplayRequirements();
+            };
+        overview.Controls.AddRange([_gameInfo, _gameTitle]);
+        summary.Controls.AddRange([overview, _cover]);
+        var body = new BufferedPanel { Dock = DockStyle.Top, BackColor = FrostyTheme.Panel };
+        body.Controls.AddRange([report, _reportTitle, settings, summary]);
+        panel.Controls.Add(body);
+        void Fit() => body.Height = Math.Max(panel.ClientSize.Height, settings.Height + _reportTitle.Height + summary.Height + 140);
+        panel.ClientSizeChanged += (_, _) => Fit();
+        settings.SizeChanged += (_, _) => Fit();
         Controls.Add(panel);
-
         FrostyTheme.ApplyAll(this);
+        Load += (_, _) => { WorkspaceStyle.Heading(this, Text, 1040); Fit(); };
+    }
+
+    private void ShowRequirements()
+    {
+        if (_cboGame.SelectedIndex < 0 || _cboGame.SelectedIndex >= _games.Count) return;
+        var game = _games[_cboGame.SelectedIndex];
+        _gameTitle.Text = game.Title;
+        _gameInfo.Text = string.Join("   ·   ", new[] { game.GenresText, game.Platform, game.PublisherName }
+            .Where(text => !string.IsNullOrWhiteSpace(text)));
+        _ = _covers.LoadIntoAsync(_cover, game.CoverImagePath);
+        var (minimum, recommended) = Pipe_Hub.UI.Forms.Player.GameDetailForm.ParseRequirements(game.SystemRequirementsJson);
+        var sections = new List<string>();
+        if (minimum.Length > 0) sections.Add("CẤU HÌNH TỐI THIỂU\r\n" + minimum);
+        if (recommended.Length > 0) sections.Add("CẤU HÌNH KHUYẾN NGHỊ\r\n" + recommended);
+        _requirements = sections.Count == 0
+            ? "Chưa có yêu cầu cấu hình cho trò chơi này. Chọn cấu hình máy và nhấn Kiểm tra ngay để hỏi trợ lý."
+            : string.Join("\r\n\r\n", sections);
+        DisplayRequirements();
+    }
+
+    private void DisplayRequirements()
+    {
+        _reportTitle.Text = "Yêu cầu hệ thống";
+        _txtResult.Text = _requirements;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _cover.Image?.Dispose(); _covers.Dispose(); }
+        base.Dispose(disposing);
     }
 
     private async Task LoadGamesAsync()
@@ -129,6 +174,7 @@ public class AiSpecsForm : Form
         await this.RunSafeAsync(async () =>
         {
             _games = (await _gameService.GetAllVisibleAsync()).ToList();
+            if (IsDisposed) return;
             _cboGame.Items.Clear();
             foreach (var g in _games) _cboGame.Items.Add(g.Title);
             var idx = GameIdToCheck.HasValue
@@ -177,8 +223,10 @@ public class AiSpecsForm : Form
             return;
         }
 
+        _cboGame.Enabled = _cboCpu.Enabled = _cboGpu.Enabled = _cboRam.Enabled = false;
         _btnCheck.Enabled = false;
         _btnScan.Enabled = false;
+        _reportTitle.Text = "Kết quả đối chiếu";
         _txtResult.Text = "Frosty AI đang so sánh cấu hình của bạn với yêu cầu của game…";
 
         try
@@ -192,18 +240,22 @@ public class AiSpecsForm : Form
                 ramGb,
                 game.Title);
 
+            if (IsDisposed) return;
             _txtResult.Text = string.IsNullOrWhiteSpace(analysis)
                 ? "Chưa nhận được kết quả. Vui lòng thử lại."
-                : $"{StatusLabel(status)}\n{analysis.Trim()}";
+                : $"{StatusLabel(status)}\r\n{analysis.Trim()}";
         }
         catch (Exception)
         {
-            _txtResult.Text = "Không thể kết nối Frosty AI. Vui lòng thử lại sau.";
+            if (!IsDisposed) _txtResult.Text = "Không thể kết nối Frosty AI. Vui lòng thử lại sau.";
         }
         finally
         {
-            _btnCheck.Enabled = true;
-            _btnScan.Enabled = true;
+            if (!IsDisposed)
+            {
+                _cboGame.Enabled = _cboCpu.Enabled = _cboGpu.Enabled = _cboRam.Enabled = true;
+                _btnCheck.Enabled = _btnScan.Enabled = true;
+            }
         }
     }
 

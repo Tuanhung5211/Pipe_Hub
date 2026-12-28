@@ -80,11 +80,7 @@ public class ReviewService : IReviewService
 
         await using var context = await _contextFactory.CreateDbContextAsync();
 
-        var hasPurchased = await context.GameKeys
-            .AnyAsync(k => k.GameId == gameId
-                        && k.Status == KeyStatus.Activated
-                        && k.Order != null
-                        && k.Order.UserId == userId);
+        var hasPurchased = await Ownership.OwnsAsync(context, gameId, userId);
 
         if (!hasPurchased)
         {
@@ -330,10 +326,6 @@ public class ReviewService : IReviewService
 
         await using var context = await _contextFactory.CreateDbContextAsync();
 
-        return await context.GameKeys
-            .AnyAsync(k => k.GameId == gameId
-                && k.Status == KeyStatus.Activated
-                && k.Order != null
-                && k.Order.UserId == _currentUser.UserId.Value);
+        return await Ownership.OwnsAsync(context, gameId, _currentUser.UserId.Value);
     }
 }

@@ -49,10 +49,10 @@ public class CsvKeyImporter : ICsvKeyImporter
         if (game is null)
             throw new AppException($"Không tìm thấy game với Id = {gameId}.");
 
-        if (!_currentUser.IsAdmin && !_currentUser.IsPublisher)
+        if (!_currentUser.IsAdmin && !_currentUser.HasPublisherAccess)
             throw new AppException("Chỉ Admin hoặc Publisher mới có quyền import key.");
 
-        if (_currentUser.IsPublisher && game.PublisherId != _currentUser.UserId)
+        if (_currentUser.HasPublisherAccess && game.PublisherId != _currentUser.UserId)
             throw new AppException("Bạn không có quyền import key cho game này.");
 
         var lines = await File.ReadAllLinesAsync(filePath, ct);

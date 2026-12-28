@@ -10,6 +10,7 @@ public class Order : BaseEntity
     public decimal TotalAmount { get; set; }
     public OrderStatus Status { get; set; } = OrderStatus.Pending;
     public string? Note { get; set; }
+    public string? PaymentMethod { get; set; }
 
     public int UserId { get; set; }
     public User User { get; set; } = null!;

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Controls;
+using Pipe_Hub.UI.Forms.Main;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Player;
@@ -15,7 +16,7 @@ namespace Pipe_Hub.UI.Forms.Player;
 /// người dùng với badge tổng + ReviewPanel. Toàn trang cuộn dọc một lần trong cột giữa.
 /// Mở bằng MainForm.OpenGameDetailPage (nhúng toàn trang) hoặc ShowDialog khi dùng độc lập.
 /// </summary>
-public class GameDetailForm : Form
+public partial class GameDetailForm : Form
 {
     private readonly IGameService _gameService;
     private readonly IOrderService _orderService;
@@ -27,15 +28,38 @@ public class GameDetailForm : Form
     private const int ImageCacheCapacity = 200;
     private readonly int _gameId;
 
-    private Panel _colPanel = null!;
     private DarkScrollPanel _scroller = null!;
     private Panel _page = null!;
+    private BufferedPanel _canvas = null!;
+    private Image? _backdrop;
 
     private Label _lblBreadcrumb = null!;
+    private string? _returnLabel;
+    internal void SetCategoryReturn(string name, Action goBack) => SetReturn($"danh mục {name}", goBack);
+    internal void SetSearchReturn(Action goBack, bool bestSellers = false) =>
+        SetReturn(bestSellers ? "Bán chạy nhất" : "kết quả tìm kiếm", goBack);
+    private int? _restoreScroll;
+    internal int ScrollOffset => _restoreScroll ?? -_scroller.AutoScrollPosition.Y;
+    internal bool AboutExpanded => _expanded;
+    internal void RestoreScroll(int scroll, bool expanded)
+    {
+        _restoreScroll = scroll > 0 ? scroll : null;
+        _expanded = expanded;
+    }
+    internal void SetReturn(string label, Action goBack)
+    {
+        _returnLabel = label;
+        _returnButton.Text = $"‹  Quay lại {label}";
+        _returnButton.Visible = true;
+        _returnButton.Click += (_, _) => goBack();
+        LayoutPage();
+    }
     private Label _lblTitle = null!;
-    private readonly Font _titleFont = new("Segoe UI", 26F, FontStyle.Bold);
+    private Label _lblRelease = null!, _lblPlatform = null!;
+    private Label _reviewKey = null!, _publisherKey = null!, _releaseKey = null!;
+    private FlowLayoutPanel _tags = null!;
+    private Panel _actions = null!, _facts = null!, _checkout = null!;
 
-    private Panel _mediaPanel = null!;
     private PictureBox _mediaBox = null!;
     private Button _btnPrevMedia = null!;
     private Button _btnNextMedia = null!;
@@ -64,7 +88,7 @@ public class GameDetailForm : Form
     private Button _btnTrailer = null!;
 
     private Label _lblDescTitle = null!;
-    private Label _lblDescription = null!;
+    private readonly ProductDescription _description = new();
     private Label _lblGenres = null!;
     private Label _lblLanguages = null!;
     private Label _lblReqTitle = null!;
@@ -75,13 +99,28 @@ public class GameDetailForm : Form
     private Label _commentReqRec = null!;
 
     private Label _lblReviewsTitle = null!;
-    private ReviewBadge _badgeTotal = null!;
+    private Label _badgeTotal = null!, _ratingSource = null!, _ratingCount = null!;
     private ReviewPanel _reviewPanel = null!;
 
-    private bool _isWishlisted;
+    private bool _isWishlisted, _changingWishlist;
+    private HashSet<int> _wishedIds = [];
+    private readonly TableLayoutPanel _ratings = new()
+    {
+        ColumnCount = 2, RowCount = 2, Tag = FrostyTheme.StoreStyled, BackColor = FrostyTheme.Panel
+    };
+    private Label _totalLabel = null!, _sampleLabel = null!;
     private bool _hasPurchased;
-    private int _reviewPanelHeight = 320;
+    private Label _sampleKey = null!, _sampleValue = null!, _factsHeading = null!, _factsDetail = null!;
+    private decimal _displayedPrice;
     private GameDto? _currentGame;
+    private MainForm? Shell => TopLevelControl as MainForm;
+    private Label _developerKey = null!, _lblDeveloper = null!;
+    private Button _expandDescription = null!, _btnLibrary = null!;
+    private bool _expanded, _inCart;
+    private readonly CapsuleRailControl _related = new()
+    {
+        FitParent = true, Showcase = true, RailTitle = "Sản phẩm tương tự", Visible = false
+    };
 
     public GameDetailForm(
         IGameService gameService,
@@ -105,418 +144,440 @@ public class GameDetailForm : Form
         Load += async (s, e) => await LoadDataAsync();
     }
 
+    private int Px(int value) => FrostyTheme.StorePixels(value, DeviceDpi);
+    private FrostyTheme.StoreFonts Fonts => FrostyTheme.StoreText(DeviceDpi);
+
+    private Label PageLabel(string text = "", Font? font = null, Color? color = null) => new()
+    {
+        Text = text, Font = font ?? Fonts.Body, ForeColor = color ?? FrostyTheme.Text,
+        BackColor = Color.Transparent, UseMnemonic = false
+    };
+
+    private Label SectionLabel(string text)
+    {
+        var label = PageLabel(text, Fonts.Nav, FrostyTheme.StoreWhite);
+        label.Paint += (_, e) =>
+        {
+            using var rule = new Pen(FrostyTheme.AccentDark);
+            e.Graphics.DrawLine(rule, 0, label.Height - 1, label.Width, label.Height - 1);
+        };
+        return label;
+    }
+
     private void InitializeComponents()
     {
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-
+        AutoScaleMode = AutoScaleMode.None;
         Text = "Chi tiết game";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(1280, 800);
         MinimumSize = new Size(900, 600);
-        Font = FrostyTheme.UiFont;
-        FormBorderStyle = FormBorderStyle.Sizable;
+        Font = Fonts.Body;
 
-        _colPanel = new Panel { Location = new Point(0, 0), Size = new Size(1200, ClientSize.Height), BackColor = FrostyTheme.Page };
-        _colPanel.Paint += (s, e) => FrostyTheme.DrawVerticalGradient(e.Graphics, _colPanel.ClientRectangle,
-            FrostyTheme.Panel, FrostyTheme.Page);
-        _colPanel.Resize += (_, _) => CenterColumn();
-
-        _scroller = new DarkScrollPanel { Dock = DockStyle.Fill };
-        _page = new Panel { Location = new Point(0, 0), Size = new Size(1152, 1400), BackColor = Color.Transparent };
-        _scroller.Content.Controls.Add(_page);
-        _colPanel.Controls.Add(_scroller);
-
-        _lblBreadcrumb = new Label
+        _scroller = new DarkScrollPanel
         {
-            Text = "Cửa hàng",
-            Height = 20,
-            ForeColor = FrostyTheme.Accent,
-            BackColor = Color.Transparent
+            Dock = DockStyle.Fill, BackColor = FrostyTheme.Panel, Tag = FrostyTheme.StoreStyled
         };
-        _page.Controls.Add(_lblBreadcrumb);
+        _page = new BufferedPanel { BackColor = FrostyTheme.Panel };
+        // Một nền duy nhất cho hai lề và phần đầu cột nội dung. Nền cuộn cùng ảnh.
+        _canvas = new BufferedPanel { Dock = DockStyle.Top, BackColor = FrostyTheme.Panel };
+        _canvas.Paint += PaintBackdrop;
+        _page.Paint += PaintBackdrop;
+        _canvas.Controls.Add(_page);
+        _scroller.Content.Controls.Add(_canvas);
 
-        _lblTitle = new Label
+        _lblBreadcrumb = PageLabel("Cửa hàng", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _lblBreadcrumb.AutoEllipsis = true;
+        _lblBreadcrumb.Click += (_, _) =>
         {
-            Text = "Đang tải…",
-            Font = _titleFont,
-            ForeColor = Color.White,
-            BackColor = Color.Transparent
+            if (_currentGame?.GenreNames.FirstOrDefault() is { } genre)
+                Shell?.OpenCategoryPage(new CategoryView(StoreCategory.DisplayName(genre)));
+            else Shell?.OpenStorefrontPage();
         };
-        _page.Controls.Add(_lblTitle);
-
-        // Media bên trái + cột phải.
-        _mediaPanel = new Panel { BackColor = Color.Transparent };
-        _mediaBox = new PictureBox
+        _returnButton = DetailButton("", FrostyTheme.StoreWishlist, FrostyTheme.Accent);
+        _returnButton.Visible = false;
+        _lblTitle = PageLabel("Đang tải…", Fonts.ProductTitle, FrostyTheme.StoreWhite);
+        _lblTitle.AutoEllipsis = true;
+        _mediaBox = MediaBox();
+        _mediaBox.AccessibleName = "Xem ảnh lớn";
+        _mediaBox.Click += (_, _) =>
         {
-            Location = new Point(0, 0),
-            SizeMode = PictureBoxSizeMode.Normal,
-            BackColor = Color.Black
+            if (_mediaIndex == -1 && _currentGame is { } game) PlayTrailerHere(game);
+            else OpenGallery();
         };
-        _mediaBox.Paint += Media_Paint;
-        _btnPrevMedia = MediaArrowButton("‹");
-        _btnNextMedia = MediaArrowButton("›");
+        _btnPrevMedia = new StoreArrowButton(false, large: true) { Name = "MediaPrevButton", AccessibleName = "Ảnh trước" };
+        _btnNextMedia = new StoreArrowButton(true, large: true) { Name = "MediaNextButton", AccessibleName = "Ảnh tiếp theo" };
         _btnPrevMedia.Click += (_, _) => StepMedia(-1);
         _btnNextMedia.Click += (_, _) => StepMedia(1);
-        _mediaPanel.Controls.Add(_mediaBox);
-        _mediaPanel.Controls.Add(_btnPrevMedia);
-        _mediaPanel.Controls.Add(_btnNextMedia);
-        _page.Controls.Add(_mediaPanel);
+        _mediaBox.Controls.AddRange([_btnPrevMedia, _btnNextMedia]);
+        CreateMediaStrip();
+        _thumbFlow = new BufferedFlowLayoutPanel { WrapContents = false, BackColor = FrostyTheme.DetailBackdrop };
 
-        _thumbFlow = new FlowLayoutPanel
-        {
-            Height = 74,
-            BackColor = Color.Transparent,
-            Padding = new Padding(0, 8, 0, 0),
-            WrapContents = false
-        };
-        _page.Controls.Add(_thumbFlow);
+        _rightPanel = new BufferedPanel { BackColor = FrostyTheme.DetailBackdrop };
+        _coverBox = MediaBox();
+        _coverBox.Cursor = Cursors.Default;
+        _lblShortDesc = PageLabel("", Fonts.ProductBody);
+        _badgeSummary = new ReviewBadge { AutoSize = false, Font = Fonts.ProductMenu, BackColor = Color.Transparent };
+        _lblPublisher = PageLabel("", Fonts.ProductMenu, FrostyTheme.Accent);
+        _developerKey = PageLabel("NHÀ PHÁT TRIỂN", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _lblDeveloper = PageLabel("", Fonts.ProductMenu, FrostyTheme.Accent);
+        _lblPublisher.Cursor = _lblDeveloper.Cursor = _badgeSummary.Cursor = Cursors.Hand;
+        _lblPublisher.Click += (_, _) => FindMore(_lblPublisher.Text);
+        _lblDeveloper.Click += (_, _) => FindMore(_lblDeveloper.Text);
+        _badgeSummary.Click += (_, _) => _scroller.AutoScrollPosition = new Point(0, _lblReviewsTitle.Top);
+        _lblRelease = PageLabel("", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _lblTags = PageLabel("Nhãn phổ biến của trò chơi", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _tags = new BufferedFlowLayoutPanel { BackColor = FrostyTheme.DetailBackdrop };
+        _sampleKey = PageLabel("TRÊN PIPE HUB", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _sampleValue = PageLabel("", Fonts.ProductCaption, FrostyTheme.Accent);
+        _sampleValue.Cursor = Cursors.Hand;
+        _sampleValue.Click += (_, _) => _scroller.AutoScrollPosition = new Point(0, _lblReviewsTitle.Top);
+        _reviewKey = PageLabel("TỔNG ĐÁNH GIÁ", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _releaseKey = PageLabel("NGÀY PHÁT HÀNH", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _publisherKey = PageLabel("NHÀ PHÁT HÀNH", Fonts.ProductCaption, FrostyTheme.TextMuted);
+        _rightPanel.Controls.AddRange([_coverBox, _lblShortDesc, _reviewKey, _badgeSummary, _sampleKey, _sampleValue, _releaseKey,
+            _lblRelease, _developerKey, _lblDeveloper, _publisherKey, _lblPublisher, _lblTags, _tags]);
 
-        _rightPanel = new Panel { BackColor = Color.Transparent };
-        _coverBox = new PictureBox
-        {
-            Location = new Point(0, 0),
-            SizeMode = PictureBoxSizeMode.Normal,
-            BackColor = FrostyTheme.Panel
-        };
-        _coverBox.Paint += Media_Paint;
-        _lblShortDesc = new Label
-        {
-            ForeColor = FrostyTheme.Text,
-            BackColor = Color.Transparent,
-            AutoEllipsis = true,
-            // T9 Bước 2: không cho Label tự giãn tràn mép phải — LayoutPage giới hạn theo bề rộng cột.
-            AutoSize = false
-        };
-        _badgeSummary = new ReviewBadge();
-        _lblPublisher = new Label
-        {
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = Color.Transparent,
-            AutoEllipsis = true
-        };
-        _lblTags = new Label
-        {
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = Color.Transparent
-        };
-        _rightPanel.Controls.Add(_coverBox);
-        _rightPanel.Controls.Add(_lblShortDesc);
-        _rightPanel.Controls.Add(_badgeSummary);
-        _rightPanel.Controls.Add(_lblPublisher);
-        _rightPanel.Controls.Add(_lblTags);
-        _page.Controls.Add(_rightPanel);
-
-        BuildBuyPanel();
-        _page.Controls.Add(_buyPanel);
-
-        // T13 mục 3: cả ba nút phụ cùng kiểu gradient #417a9b→#2a475e và cùng bề rộng/hàng.
-        _btnWishlist = new FrostyButton(secondary: true) { Text = "♡ Wishlist", Size = new Size(186, 36) };
+        _actions = new BufferedPanel { BackColor = FrostyTheme.PanelSoft };
+        _btnWishlist = new FrostyButton(secondary: true) { Text = "♡ Yêu thích", Font = Fonts.Body };
+        _btnAiCheck = new FrostyButton(secondary: true) { Text = "Kiểm tra cấu hình AI", Font = Fonts.Body };
+        _btnTrailer = new FrostyButton(secondary: true) { Text = "▶ Xem trailer", Font = Fonts.Body };
         _btnWishlist.Click += BtnWishlist_Click;
-        _btnAiCheck = new FrostyButton(secondary: true) { Text = "⚡ AI Check cấu hình", Size = new Size(186, 36) };
         _btnAiCheck.Click += BtnAiCheck_Click;
-        _btnTrailer = new FrostyButton(secondary: true) { Text = "▶ Xem trailer", Size = new Size(186, 36) };
         _btnTrailer.Click += BtnTrailer_Click;
-        _page.Controls.Add(_btnWishlist);
-        _page.Controls.Add(_btnAiCheck);
-        _page.Controls.Add(_btnTrailer);
+        _actions.Controls.AddRange([_btnWishlist, _btnAiCheck, _btnTrailer]);
+        BuildBuyPanel();
 
-        _lblDescTitle = SectionLabel("MÔ TẢ");
-        _lblDescription = new Label { ForeColor = FrostyTheme.Text, BackColor = Color.Transparent, AutoSize = false };
-        _page.Controls.Add(_lblDescTitle);
-        _page.Controls.Add(_lblDescription);
+        _lblDescTitle = SectionLabel("VỀ TRÒ CHƠI NÀY");
+        _expandDescription = DetailButton("ĐỌC THÊM  ▾", FrostyTheme.DetailBackdrop, FrostyTheme.Accent, () =>
+        {
+            int offset = -_scroller.AutoScrollPosition.Y;
+            _expanded = !_expanded;
+            LayoutPage();
+            _scroller.AutoScrollPosition = new Point(0, _expanded ? offset : _lblDescTitle.Top);
+        });
+        _expandDescription.Visible = false;
+        _facts = new BufferedPanel { BackColor = FrostyTheme.DetailBackdrop };
+        _lblGenres = PageLabel("", Fonts.ProductMenu, FrostyTheme.Accent);
+        _lblLanguages = PageLabel("", Fonts.Body, FrostyTheme.Text);
+        _lblPlatform = PageLabel("", Fonts.Body, FrostyTheme.Text);
+        _factsHeading = PageLabel("THÔNG TIN SẢN PHẨM", Fonts.Nav, FrostyTheme.StoreWhite);
+        _factsDetail = PageLabel("", Fonts.ProductCaption, FrostyTheme.Text);
+        _facts.Controls.AddRange([_factsHeading, _lblGenres, _lblLanguages, _lblPlatform, _factsDetail]);
+        _description.IllustrationClicked += async index =>
+        {
+            if (index >= _shots.Count) return;
+            await LoadMediaAsync(index);
+            if (!IsDisposed) OpenGallery();
+        };
 
-        _lblGenres = new Label { Height = 20, ForeColor = FrostyTheme.Text, BackColor = Color.Transparent, AutoEllipsis = true };
-        _lblLanguages = new Label { Height = 20, ForeColor = FrostyTheme.TextMuted, BackColor = Color.Transparent, AutoEllipsis = true };
-        _page.Controls.Add(_lblGenres);
-        _page.Controls.Add(_lblLanguages);
+        _lblReqTitle = SectionLabel("YÊU CẦU HỆ THỐNG");
+        _reqPanel = new BufferedPanel { BackColor = FrostyTheme.Panel };
+        _commentReqMin = PageLabel("TỐI THIỂU", Fonts.SmallBold);
+        _commentReqRec = PageLabel("KHUYẾN NGHỊ", Fonts.SmallBold);
+        _lblReqMin = PageLabel("", Fonts.Body, FrostyTheme.BuyBoxText);
+        _lblReqRec = PageLabel("", Fonts.Body, FrostyTheme.BuyBoxText);
+        _reqPanel.Controls.AddRange([_commentReqMin, _lblReqMin, _commentReqRec, _lblReqRec]);
 
-        _lblReqTitle = SectionLabel("CẤU HÌNH YÊU CẦU");
-        _reqPanel = new Panel { BackColor = Color.Transparent };
-        _commentReqMin = new Label { Text = "Tối thiểu", Font = FrostyTheme.HeaderFont, ForeColor = FrostyTheme.Text, BackColor = Color.Transparent };
-        _lblReqMin = new Label { ForeColor = FrostyTheme.TextMuted, BackColor = Color.Transparent };
-        _commentReqRec = new Label { Text = "Đề nghị", Font = FrostyTheme.HeaderFont, ForeColor = FrostyTheme.Text, BackColor = Color.Transparent };
-        _lblReqRec = new Label { ForeColor = FrostyTheme.TextMuted, BackColor = Color.Transparent };
-        _reqPanel.Controls.Add(_commentReqMin);
-        _reqPanel.Controls.Add(_lblReqMin);
-        _reqPanel.Controls.Add(_commentReqRec);
-        _reqPanel.Controls.Add(_lblReqRec);
-        _page.Controls.Add(_lblReqTitle);
-        _page.Controls.Add(_reqPanel);
-
-        _lblReviewsTitle = SectionLabel("ĐÁNH GIÁ CỦA NGƯỜI DÙNG");
-        _badgeTotal = new ReviewBadge { Font = new Font("Segoe UI", 12F, FontStyle.Bold) };
-        // ReviewPanel tự đặt Dock=Fill trong ctor — phải tắt để định vị tuyệt đối trong _page,
-        // nếu không nó phủ toàn trang và lộ ra sau media/cột phải.
-        _reviewPanel = new ReviewPanel { Dock = DockStyle.None, Height = _reviewPanelHeight };
-        _page.Controls.Add(_lblReviewsTitle);
-        _page.Controls.Add(_badgeTotal);
-        _page.Controls.Add(_reviewPanel);
-
-        Controls.Add(_colPanel);
-        // T13 mục 5: nền trang gradient trải hết bề ngang form — hai bên cột nội dung không còn mảng đen trơn.
-        Paint += (s, e) => FrostyTheme.PaintPageGradient(this, e);
-        CenterColumn();
-        Resize += (_, _) => CenterColumn();
-
+        _lblReviewsTitle = SectionLabel("ĐÁNH GIÁ CỦA NGƯỜI CHƠI");
+        BuildRatingSummary();
+        _reviewPanel = new ReviewPanel { Dock = DockStyle.None };
+        _reviewPanel.LayoutChanged += LayoutPage;
+        _reviewPanel.ReviewsChanged += UpdateRatings;
+        _page.Controls.AddRange([_returnButton, _lblBreadcrumb, _lblTitle, _mediaBox, _thumbFlow, _rightPanel, _actions,
+            _buyPanel, _checkout, _facts, _lblDescTitle, _description, _lblReqTitle, _reqPanel,
+            _expandDescription, _related, _lblReviewsTitle, _ratings, _reviewPanel]);
+        ConfigureRelated();
+        BuildUpdates();
+        _checkout.BringToFront();
+        Controls.Add(_scroller);
+        Controls.Add(BuildDetailToolbar());
+        ConfigureHints();
         FrostyTheme.ApplyAll(this);
+        _scroller.ClientSizeChanged += (_, _) => LayoutPage();
         LayoutPage();
     }
 
-    private Button MediaArrowButton(string text) => new()
+    private void BuildRatingSummary()
     {
-        Text = text,
-        // Đặt Name rõ ràng để kiểm chứng bằng UIA InvokePattern (T5c): WinForms Button không có AutomationId.
-        Name = text == "‹" ? "MediaPrevButton" : "MediaNextButton",
-        Size = new Size(42, 64),
-        FlatStyle = FlatStyle.Flat,
-        BackColor = Color.FromArgb(120, 27, 40, 56),
-        ForeColor = Color.White,
-        Font = new Font("Segoe UI", 20F, FontStyle.Bold),
-        Cursor = Cursors.Hand
-    };
+        _ratings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37));
+        _ratings.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 63));
+        _ratings.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        _ratings.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        var overall = new TableLayoutPanel
+        {
+            ColumnCount = 1, RowCount = 3, Tag = FrostyTheme.StoreStyled,
+            BackColor = FrostyTheme.HoverPanel, Margin = new Padding(0, 0, Px(12), 0),
+            Padding = new Padding(0, Px(6), 0, Px(6)), Dock = DockStyle.Fill
+        };
+        _ratings.Controls.Add(overall, 0, 0);
+        _ratings.SetRowSpan(overall, 2);
+        _ratingSource = PageLabel("", Fonts.SmallBold, FrostyTheme.Text);
+        _badgeTotal = PageLabel("", Fonts.Price);
+        _ratingCount = PageLabel("", Fonts.Caption);
+        foreach (var label in new[] { _ratingSource, _badgeTotal, _ratingCount })
+        {
+            overall.RowStyles.Add(new RowStyle(SizeType.Percent, label == _badgeTotal ? 42 : 29));
+            label.Dock = DockStyle.Fill;
+            label.Margin = Padding.Empty;
+            label.TextAlign = ContentAlignment.MiddleCenter;
+            overall.Controls.Add(label);
+        }
+        _totalLabel = PageLabel("", Fonts.Body);
+        _sampleLabel = PageLabel("", Fonts.Body);
+        foreach (var label in new[] { _totalLabel, _sampleLabel })
+        {
+            label.Dock = DockStyle.Fill;
+            label.BackColor = FrostyTheme.DetailRail;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            label.Padding = new Padding(Px(12), 0, 0, 0);
+            label.Margin = label == _totalLabel ? new Padding(0, Px(7), 0, Px(3)) : new Padding(0, Px(3), 0, Px(7));
+            _ratings.Controls.Add(label, 1, label == _totalLabel ? 0 : 1);
+        }
+    }
+
+    private async Task LoadBackdropAsync(string? cover)
+    {
+        var folder = Path.GetDirectoryName(SteamGameCard.ResolveImagePath(cover));
+        if (string.IsNullOrEmpty(folder)) return;
+        var path = Path.Combine(folder, "library_hero.jpg");
+        if (!File.Exists(path)) return;
+        var art = await _cache.GetCopyAsync(path);
+        if (art is null) return;
+        if (IsDisposed || Disposing) { art.Dispose(); return; }
+        _backdrop?.Dispose();
+        _backdrop = art;
+        _canvas.Invalidate(true);
+    }
+
+    private void PaintBackdrop(object? sender, PaintEventArgs e)
+    {
+        if (_backdrop is null || _actions.Top <= 0 || e.ClipRectangle.Top >= _actions.Top) return;
+        int x = sender == _page ? -_page.Left : 0;
+        var area = new Rectangle(x, 0, _canvas.Width, _actions.Top);
+        if (area.Width <= 0) return;
+        FrostyTheme.DrawStoreImage(e.Graphics, _backdrop, area, alignTop: true);
+        using var shade = new LinearGradientBrush(area, FrostyTheme.DetailShade,
+            FrostyTheme.Panel, LinearGradientMode.Vertical);
+        e.Graphics.FillRectangle(shade, area);
+        int fade = Math.Max(Px(36), _page.Left + Px(45));
+        var edge = new Rectangle(x, 0, fade, area.Height);
+        using var leftFade = new LinearGradientBrush(edge, FrostyTheme.Panel,
+            Color.Transparent, LinearGradientMode.Horizontal);
+        e.Graphics.FillRectangle(leftFade, edge);
+        edge.X = area.Right - fade;
+        using var rightFade = new LinearGradientBrush(edge, Color.Transparent,
+            FrostyTheme.Panel, LinearGradientMode.Horizontal);
+        e.Graphics.FillRectangle(rightFade, edge);
+    }
+
+    private PictureBox MediaBox()
+    {
+        var picture = new PictureBox { BackColor = FrostyTheme.StorePrice, Cursor = Cursors.Hand };
+        picture.Paint += Media_Paint;
+        picture.Disposed += (_, _) => picture.Image?.Dispose();
+        return picture;
+    }
 
     private void BuildBuyPanel()
     {
-        // T13 mục 3: khung mua gradient #4b5a2f → #242f1f, bo nhẹ; vẽ trong OnPaintBackground
-        // để nhãn trong suốt bên trong lấy đúng nền.
-        _buyPanel = new GradientPanel
+        _buyPanel = new BufferedPanel { BackColor = FrostyTheme.DetailBuyLeft };
+        _buyPanel.Paint += (_, e) =>
         {
-            Size = new Size(780, 118),
-            TopColor = FrostyTheme.BuyPanelTop,
-            BottomColor = FrostyTheme.BuyPanelBottom,
-            CornerRadius = 8,
-            BackColor = FrostyTheme.BuyPanelBottom,
-            Tag = "frosty-transparent",
-            Padding = new Padding(12)
+            var bounds = _buyPanel.ClientRectangle;
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
+            using var fill = new LinearGradientBrush(bounds, FrostyTheme.DetailBuyLeft,
+                FrostyTheme.DetailBuyRight, LinearGradientMode.Horizontal);
+            e.Graphics.FillRectangle(fill, bounds);
         };
-        _lblBuyTitle = new Label
-        {
-            Text = "Mua game này",
-            Location = new Point(12, 10),
-            AutoSize = true,
-            Font = FrostyTheme.SectionTitleFont,
-            ForeColor = Color.White,
-            BackColor = Color.Transparent
-        };
-        _lblSaleNote = new Label
-        {
-            Text = string.Empty,
-            Location = new Point(12, 34),
-            AutoSize = true,
-            Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            ForeColor = FrostyTheme.Accent,
-            BackColor = Color.Transparent
-        };
-        _lblBalance = new Label
-        {
-            Text = "Số dư ví: đang tải...",
-            Location = new Point(12, 58),
-            AutoSize = true,
-            ForeColor = FrostyTheme.TextMuted,
-            BackColor = Color.Transparent
-        };
-        _lblOwned = new Label
-        {
-            Text = "✓ Đã có trong thư viện",
-            Location = new Point(12, 44),
-            AutoSize = true,
-            Font = new Font("Segoe UI", 13F, FontStyle.Bold),
-            ForeColor = FrostyTheme.Lime,
-            BackColor = Color.Transparent,
-            Visible = false
-        };
-        _priceBlock = new PriceBlock { Location = new Point(500, 10) };
-        _btnBuy = new FrostyButton(primary: true)
-        {
-            Text = "Mua ngay",
-            Size = new Size(150, 38)
-        };
+        _lblBuyTitle = PageLabel("Mua game này", Fonts.Price, FrostyTheme.StoreWhite);
+        _lblBuyTitle.AutoEllipsis = true;
+        _lblSaleNote = PageLabel("", Fonts.ProductMenu, FrostyTheme.Accent);
+        _lblBalance = PageLabel("", Fonts.Caption);
+        _lblOwned = PageLabel("✓ Đã có trong thư viện", Fonts.Section, FrostyTheme.Lime);
+        _lblOwned.Visible = false;
+        _btnLibrary = new FrostyButton(primary: true, buy: true)
+            { Text = "Mở trong thư viện", Font = Fonts.Body, Visible = false };
+        _btnLibrary.Click += (_, _) => OpenLibrary();
+        _buyPanel.Controls.AddRange([_lblBuyTitle, _lblSaleNote, _lblBalance, _lblOwned, _btnLibrary]);
+
+        _checkout = new BufferedPanel { BackColor = FrostyTheme.StorePrice };
+        _priceBlock = new PriceBlock();
+        _btnBuy = new FrostyButton(primary: true) { Text = "Mua ngay", Font = Fonts.Body, Enabled = false };
         _btnBuy.Click += BtnBuy_Click;
-        _btnAddCart = new FrostyButton(primary: true, buy: true)
-        {
-            Text = "Thêm vào giỏ hàng",
-            Size = new Size(190, 38)
-        };
+        _btnAddCart = new FrostyButton(primary: true, buy: true) { Text = "Thêm vào giỏ", Font = Fonts.Body, Enabled = false };
         _btnAddCart.Click += BtnAddCart_Click;
+        _checkout.Controls.AddRange([_priceBlock, _btnBuy, _btnAddCart]);
+    }
 
-        _buyPanel.Controls.AddRange(new Control[]
+    private static int Wrapped(Label label, int x, int y, int width)
+    {
+        int h = label.Text.Length == 0 ? 0 : label.GetPreferredSize(new Size(Math.Max(1, width - 4), 0)).Height + 3;
+        label.SetBounds(x, y, width, h);
+        return label.Bottom;
+    }
+
+    private int LayoutSummary(int width, int minHeight)
+    {
+        int pad = Px(10), inner = width - pad;
+        _coverBox.SetBounds(0, 0, width, width * 215 / 460);
+        int y = Wrapped(_lblShortDesc, 0, _coverBox.Bottom + Px(16), inner) + Px(22);
+        void Field(Label key, Label value)
         {
-            _lblBuyTitle, _lblSaleNote, _lblBalance, _lblOwned, _priceBlock, _btnBuy, _btnAddCart
-        });
+            if (value.Text.Length == 0)
+            {
+                key.Visible = false;
+                value.Height = 0;
+                return;
+            }
+            key.Visible = true;
+            int keyWidth = Math.Min(Px(174), inner * 42 / 100);
+            int keyBottom = Wrapped(key, 0, y + 2, keyWidth);
+            int valueBottom = value is ReviewBadge badge && badge.MeasureWidth() > inner - keyWidth
+                ? Wrapped(value, 0, keyBottom, inner)
+                : Wrapped(value, keyWidth, y, inner - keyWidth);
+            y = Math.Max(keyBottom, valueBottom) + Px(6);
+        }
+        Field(_reviewKey, _badgeSummary);
+        Field(_sampleKey, _sampleValue);
+        y += Px(8);
+        Field(_releaseKey, _lblRelease);
+        y += Px(8);
+        Field(_developerKey, _lblDeveloper);
+        Field(_publisherKey, _lblPublisher);
+        if (_tags.Controls.Count == 0) return Math.Max(y + pad, minHeight);
+        _tags.Width = inner;
+        int tagsH = _tags.GetPreferredSize(new Size(inner, 0)).Height;
+        int captionH = Fonts.ProductCaption.Height + Px(6);
+        y = Math.Max(y + pad, minHeight - pad - tagsH - captionH);
+        _lblTags.SetBounds(0, y, inner, captionH);
+        _tags.SetBounds(0, _lblTags.Bottom, inner, tagsH);
+        return _tags.Bottom + pad;
     }
 
-    private static Label SectionLabel(string text) => new()
-    {
-        Text = text,
-        Height = 26,
-        Padding = new Padding(0, 6, 0, 0),
-        Font = FrostyTheme.SectionTitleFont,
-        ForeColor = FrostyTheme.Text,
-        BackColor = Color.Transparent
-    };
-
-    private void CenterColumn()
-    {
-        if (_colPanel is null) return;
-        var w = FrostyTheme.ContentColumnWidth(Math.Max(280, ClientSize.Width));
-        _colPanel.Width = w;
-        _colPanel.Left = Math.Max(0, (ClientSize.Width - w) / 2);
-        _colPanel.Height = ClientSize.Height;
-        LayoutPage();
-    }
-
-    private static int MeasureWrappedHeight(Label label, string text, int width)
-    {
-        if (string.IsNullOrEmpty(text)) return label.Height;
-        // T13 mục 3: trừ đệm mép phải khi đo để dòng cuối không bị cắt cụt ở mép cột.
-        var size = TextRenderer.MeasureText(text, label.Font, new Size(Math.Max(40, width - 6), 0),
-            TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-        return size.Height + 6;
-    }
-
+    private bool _layingOut;
     private void LayoutPage()
     {
-        if (_page is null || _colPanel is null) return;
-        var colW = _colPanel.ClientSize.Width;
-        // T10 Bước 1: trừ cả thanh cuộn dọc của _scroller để tổng hai cột + khoảng cách không tràn viewport.
-        var scrollBarW = _scroller is not null && _scroller.VerticalScroll.Visible
-            ? SystemInformation.VerticalScrollBarWidth + 4
-            : 0;
-        var innerW = Math.Max(280, colW - 48 - scrollBarW);
+        if (_layingOut || IsDisposed || _scroller.Width < 100) return;
+        _layingOut = true;
+        _page.SuspendLayout();
         try
         {
-            System.IO.File.AppendAllText(@"C:\Users\admin\AppData\Local\Temp\opencode\detail-layout.log",
-                $"colW={colW} scrollBarW={scrollBarW} innerW={innerW}\n");
+            int width = ProductWidth(_scroller.ClientSize.Width);
+            int left = Math.Max(0, (_scroller.ClientSize.Width - width) / 2);
+            int gutter = Px(20), pad = Px(14);
+            int right = Math.Max(Px(260), width * 375 / 1200);
+            int main = width - right - gutter;
+            int returnW = _returnLabel == null ? 0 : Math.Min(width / 3,
+                TextRenderer.MeasureText(_returnButton.Text, _returnButton.Font).Width + Px(30));
+            bool shortWindow = _scroller.ClientSize.Height < Px(700);
+            _lblBreadcrumb.SetBounds(0, Px(shortWindow ? 8 : 22), width - returnW, Math.Max(Px(21), Fonts.ProductCaption.Height + 2));
+            int latestW = _releases.Count == 0 ? 0 : Math.Min(width / 4,
+                TextRenderer.MeasureText(_latestLink.Text, _latestLink.Font).Width + Px(28));
+            _lblTitle.SetBounds(0, _lblBreadcrumb.Bottom, width - returnW - latestW - 2 * pad, Math.Max(Fonts.ProductTitle.Height + 4, Px(44)));
+            _latestLink.SetBounds(width - returnW - (returnW > 0 ? pad : 0) - latestW, _lblTitle.Top, latestW, Px(40));
+            _returnButton.SetBounds(width - returnW, _lblTitle.Top, returnW, Px(40));
+            int top = _lblTitle.Bottom + Px(shortWindow ? 5 : 14);
+            int arrow = Px(52);
+            _mediaBox.SetBounds(0, top, main, main * 9 / 16);
+            _btnPrevMedia.SetBounds(0, (_mediaBox.Height - 2 * arrow) / 2, arrow, 2 * arrow);
+            _btnNextMedia.SetBounds(main - arrow, _btnPrevMedia.Top, arrow, 2 * arrow);
+
+            int gap = Px(4);
+            int count = Math.Clamp(_thumbFlow.Controls.Count, 5, 7);
+            int thumbW = (main + gap) / count - gap;
+            int thumbH = Math.Min(Px(shortWindow ? 64 : 88), thumbW * 9 / 16);
+            _thumbFlow.SetBounds(0, _mediaBox.Bottom + gap, main, thumbH);
+            foreach (Control tile in _thumbFlow.Controls)
+            {
+                tile.Margin = new Padding(0, 0, gap, 0);
+                tile.Size = new Size(thumbW, thumbH);
+            }
+            LayoutMediaStrip(main);
+            var summaryHeight = LayoutSummary(right, _stripTrack.Bottom - top);
+            _rightPanel.SetBounds(main + gutter, top, right, summaryHeight);
+            _actions.SetBounds(0, Math.Max(_stripTrack.Bottom, _rightPanel.Bottom) + pad, width, Px(60));
+            int bx = pad;
+            foreach (var button in new[] { _btnWishlist, _btnAiCheck, _btnTrailer })
+            {
+                int bw = Math.Min(Px(168), (width - 2 * pad - 2 * gap) / 3);
+                button.SetBounds(bx, Px(14), bw, Px(32));
+                bx += bw + gap;
+            }
+
+            int links = _releases.Count > 0 ? 4 : 3;
+            bool wrapLinks = width - pad - bx < links * Px(96);
+            int linkWidth = Math.Min(Px(108), (width - pad - (wrapLinks ? pad : bx)) / links);
+            int linkX = width - pad - links * linkWidth;
+            _actions.Height = Px(wrapLinks ? 96 : 60);
+            foreach (var link in _sectionLinks)
+            {
+                if (link == _updatesLink && _releases.Count == 0) continue;
+                link.SetBounds(linkX, Px(wrapLinks ? 50 : 14), linkWidth, Px(32));
+                linkX += linkWidth;
+            }
+
+            int y = _actions.Bottom + Px(26);
+            int buyW = width * 65 / 100;
+            _buyPanel.SetBounds(0, y, buyW, Px(102));
+            _lblBuyTitle.SetBounds(pad, pad, buyW - 2 * pad, Px(28));
+            _lblSaleNote.SetBounds(pad, _lblBuyTitle.Bottom, buyW - 2 * pad, Px(24));
+            _lblBalance.SetBounds(pad, _lblSaleNote.Bottom, buyW - 2 * pad, Px(21));
+            _btnLibrary.SetBounds(buyW - pad - Px(164), _lblBuyTitle.Bottom + gap, Px(164), Px(36));
+            _lblOwned.SetBounds(pad, _btnLibrary.Top, _btnLibrary.Left - 2 * pad, Px(36));
+            int buttonH = Math.Max(Px(32), Fonts.Caption.Height + Fonts.Nav.Height);
+            _priceBlock.LayoutCheckout(buttonH);
+            int buttonW = Math.Min(Px(114), (buyW - _priceBlock.Width - pad - 12) * 4 / 9);
+            _btnBuy.SetBounds(_priceBlock.Right + 2, 2, buttonW, buttonH);
+            _btnAddCart.SetBounds(_btnBuy.Right + 2, 2, buttonW * 5 / 4, buttonH);
+            int checkoutW = _btnAddCart.Right + 2;
+            _checkout.SetBounds(buyW - pad - checkoutW, _buyPanel.Bottom - buttonH / 2, checkoutW, buttonH + 4);
+
+            int factsW = width - buyW - gutter;
+            int fy = pad;
+            foreach (var label in new[] { _factsHeading, _lblGenres, _lblPlatform, _lblLanguages, _factsDetail })
+            {
+                if (label.Text.Length > 0) fy = Wrapped(label, pad, fy, factsW - 2 * pad) + Px(8);
+            }
+            _facts.SetBounds(buyW + gutter, y, factsW, Math.Max(fy + gap, _buyPanel.Height));
+            y = ArrangeUpdate(_buyPanel.Bottom + Px(48), buyW, pad);
+            _lblDescTitle.SetBounds(0, y, buyW, Px(26));
+            _description.Arrange(_lblDescTitle.Bottom + Px(12), buyW, _expanded);
+            y = _description.Bottom;
+            _expandDescription.Visible = _description.CanExpand;
+            if (_description.CanExpand)
+            {
+                _expandDescription.Text = _expanded ? "THU GỌN  ▴" : "ĐỌC THÊM  ▾";
+                _expandDescription.SetBounds(0, y, buyW, Px(32));
+                y = _expandDescription.Bottom;
+            }
+            y += Px(30);
+            _lblReqTitle.SetBounds(0, y, buyW, Px(26));
+            int colW = (buyW - gutter) / 2;
+            _commentReqMin.SetBounds(0, 0, colW, Px(24));
+            _commentReqRec.SetBounds(colW + gutter, 0, colW, Px(24));
+            int minimum = Wrapped(_lblReqMin, 0, _commentReqMin.Bottom, colW);
+            int recommended = Wrapped(_lblReqRec, colW + gutter, _commentReqRec.Bottom, colW);
+            _reqPanel.SetBounds(0, _lblReqTitle.Bottom + Px(14), buyW, Math.Max(minimum, recommended));
+
+            y = Math.Max(_reqPanel.Bottom, _facts.Bottom) + Px(36);
+            if (_related.GameCount > 0)
+            {
+                // Chừa khoảng trống khi thẻ xem trước mở rộng lên trên dải ảnh.
+                _related.SetBounds(0, y + Px(36), width, _related.PreferredHeightForWidth(width));
+                y = _related.Bottom + Px(24);
+            }
+            _lblReviewsTitle.SetBounds(0, y, width, Px(26));
+            int ratingsWidth = Math.Min(width, Px(900));
+            _ratings.SetBounds((width - ratingsWidth) / 2, _lblReviewsTitle.Bottom + gap, ratingsWidth, Px(90));
+            _reviewPanel.SetBounds(0, _ratings.Bottom + Px(22), width, _reviewPanel.ContentHeight);
+            _page.SetBounds(left, 0, width, _reviewPanel.Bottom + Px(40));
+            _canvas.Height = _page.Height;
         }
-        catch { }
-        _page.Width = innerW;
-        _scroller.Width = colW;
-
-        var x = 24;
-        var y = 16;
-
-        _lblBreadcrumb.Location = new Point(x, y);
-        _lblBreadcrumb.Width = innerW;
-        y += 22;
-
-        _lblTitle.Location = new Point(x, y);
-        _lblTitle.Width = innerW;
-        _lblTitle.Height = MeasureWrappedHeight(_lblTitle, _lblTitle.Text, innerW);
-        y += _lblTitle.Height + 12;
-
-        var mediaW = (int)(innerW * 0.65);
-        var mediaH = Math.Max(120, mediaW * 9 / 16);
-        var rightW = Math.Max(160, innerW - mediaW - 16);
-        var rightX = x + mediaW + 16;
-        try
+        finally
         {
-            System.IO.File.AppendAllText(@"C:\Users\admin\AppData\Local\Temp\opencode\detail-layout.log",
-                $"mediaW={mediaW} rightW={rightW} rightX={rightX} rightEdge={rightX + rightW} innerEnd={x + innerW}\n");
+            _page.ResumeLayout(true);
+            _layingOut = false;
         }
-        catch { }
-
-        _mediaPanel.Location = new Point(x, y);
-        _mediaPanel.Size = new Size(mediaW, mediaH);
-        _mediaBox.Size = new Size(mediaW, mediaH);
-        _btnPrevMedia.Location = new Point(8, (mediaH - 64) / 2);
-        _btnNextMedia.Location = new Point(Math.Max(58, mediaW - 50), (mediaH - 64) / 2);
-        _btnPrevMedia.BringToFront();
-        _btnNextMedia.BringToFront();
-
-        _thumbFlow.Location = new Point(x, y + mediaH + 8);
-        _thumbFlow.Width = mediaW;
-
-        _rightPanel.Location = new Point(rightX, y);
-        _rightPanel.Size = new Size(rightW, mediaH + 78);
-        var capsuleH = Math.Min(190, (int)(rightW * 353.0 / 616));
-        _coverBox.Location = new Point(0, 0);
-        _coverBox.Size = new Size(rightW, capsuleH);
-        var ry = capsuleH + 10;
-        _lblShortDesc.Location = new Point(0, ry);
-        // T13 mục 3 (vòng chụp): chừa 14px mép phải — Label/GDI+ có thể đặt từ cuối tràn 1 ký tự
-        // ("dangerous" bị cắt thành "dangerou" ở 1920) khi bề rộng vừa khít.
-        _lblShortDesc.Width = Math.Max(40, rightW - 14);
-        _lblShortDesc.MaximumSize = new Size(Math.Max(40, rightW - 14), 0);
-        _lblShortDesc.Height = MeasureWrappedHeight(_lblShortDesc, _lblShortDesc.Text, rightW - 14);
-        ry += _lblShortDesc.Height + 6;
-        _badgeSummary.Location = new Point(0, ry);
-        ry += 22;
-        _lblPublisher.Location = new Point(0, ry);
-        _lblPublisher.Width = rightW;
-        // Không có nhà phát hành thật thì ẩn dòng và không chiếm chiều cao (T8b).
-        _lblPublisher.Visible = !string.IsNullOrWhiteSpace(_lblPublisher.Text);
-        if (_lblPublisher.Visible) ry += 20;
-        _lblTags.Location = new Point(0, ry);
-        _lblTags.Width = rightW;
-        _lblTags.Height = MeasureWrappedHeight(_lblTags, _lblTags.Text, rightW);
-
-        y += mediaH + 78;
-
-        _buyPanel.Location = new Point(x, y);
-        _buyPanel.Width = mediaW;
-        _lblBuyTitle.Text = _currentGame is null ? "Mua game này" : $"Mua {_currentGame.Title}";
-        _priceBlock.Location = new Point(mediaW - _priceBlock.Width - 12, 10);
-        _btnAddCart.Location = new Point(mediaW - 12 - _btnAddCart.Width, _buyPanel.Height - 48);
-        _btnBuy.Location = new Point(_btnAddCart.Left - _btnBuy.Width - 8, _buyPanel.Height - 48);
-        y += _buyPanel.Height + 12;
-
-        // T13 mục 3: ba nút phụ một hàng, bề rộng bằng nhau (186) và khoảng cách đều (8px).
-        _btnWishlist.Location = new Point(x, y);
-        _btnAiCheck.Location = new Point(x + 194, y);
-        _btnTrailer.Location = new Point(x + 388, y);
-        y += 48;
-
-        _lblDescTitle.Location = new Point(x, y);
-        _lblDescTitle.Width = innerW;
-        y += 28;
-        _lblDescription.Location = new Point(x, y);
-        _lblDescription.Width = Math.Max(40, innerW - 6);
-        _lblDescription.MaximumSize = new Size(Math.Max(40, innerW - 6), 0);
-        _lblDescription.Height = MeasureWrappedHeight(_lblDescription, _lblDescription.Text, innerW);
-        y += _lblDescription.Height + 10;
-
-        _lblGenres.Location = new Point(x, y);
-        _lblGenres.Width = innerW;
-        if (_lblLanguages.Visible)
-        {
-            _lblLanguages.Location = new Point(x, y + 22);
-            _lblLanguages.Width = innerW;
-            y += 52;
-        }
-        else
-        {
-            y += 30;
-        }
-
-        _lblReqTitle.Location = new Point(x, y);
-        _lblReqTitle.Width = innerW;
-        y += 28;
-        var reqColW = (innerW - 24) / 2;
-        // Tọa độ tương đối trong _reqPanel (không dùng tọa độ trang như trước).
-        _lblReqMin.Location = new Point(0, 20);
-        _lblReqMin.Width = reqColW;
-        _lblReqMin.Height = MeasureWrappedHeight(_lblReqMin, _lblReqMin.Text, reqColW);
-        _commentReqMin.Location = new Point(0, 0);
-        _commentReqRec.Location = new Point(reqColW + 24, 0);
-        _lblReqRec.Location = new Point(reqColW + 24, 20);
-        _lblReqRec.Width = reqColW;
-        _lblReqRec.Height = MeasureWrappedHeight(_lblReqRec, _lblReqRec.Text, reqColW);
-        var reqH = Math.Max(_lblReqMin.Height, _lblReqRec.Height) + 24;
-        _reqPanel.Location = new Point(x, y);
-        _reqPanel.Size = new Size(innerW, reqH);
-        y += reqH + 12;
-
-        _lblReviewsTitle.Location = new Point(x, y);
-        _lblReviewsTitle.Width = innerW;
-        y += 28;
-        _badgeTotal.Location = new Point(x, y);
-        y += 24;
-        _reviewPanel.Location = new Point(x, y);
-        _reviewPanel.Size = new Size(innerW, _reviewPanelHeight);
-        y += _reviewPanelHeight + 24;
-
-        _page.Height = y;
     }
 
     private async Task LoadDataAsync()
@@ -529,35 +590,44 @@ public class GameDetailForm : Form
 
             Text = $"Chi tiết game — {game.Title}";
             _lblTitle.Text = game.Title;
+            var details = SteamGameDetails.For(game);
+            if (Shell != null) _lblBreadcrumb.Cursor = Cursors.Hand;
             // FINAL mục B: breadcrumb chỉ dùng GenreNames (không fallback thẻ capsule).
             var firstGenre = game.GenreNames.FirstOrDefault() ?? "Game";
-            _lblBreadcrumb.Text = $"Cửa hàng > {firstGenre} > {game.Title}";
-            var publisherDisplay = FrostyTheme.DisplayPublisher(game.PublisherName, null);
+            _lblBreadcrumb.Text = $"Tất cả trò chơi  >  {StoreCategory.DisplayName(firstGenre)}  >  {game.Title}";
+            var publisherDisplay = FrostyTheme.DisplayPublisher(game.PublisherName, details?.Publisher);
             // Tránh lặp tiền tố khi PublisherName đã chứa sẵn "Nhà phát hành: ...".
             if (publisherDisplay.StartsWith("Nhà phát hành:", StringComparison.OrdinalIgnoreCase))
                 publisherDisplay = publisherDisplay["Nhà phát hành:".Length..].Trim();
-            _lblPublisher.Text = string.IsNullOrEmpty(publisherDisplay) ? string.Empty : $"Nhà phát hành: {publisherDisplay}";
+            _lblDeveloper.Text = details?.Developer ?? "";
+            _lblPublisher.Text = string.IsNullOrWhiteSpace(publisherDisplay) ? details?.Publisher ?? "" : publisherDisplay;
+            _lblRelease.Text = StoreCharts.ReleaseDate(game)?.ToString("dd/MM/yyyy") ?? game.ReleaseDate ?? details?.ReleaseDate ?? "";
+            _factsDetail.Text = string.Join(Environment.NewLine, new[]
+            {
+                ("Nhà phát triển", _lblDeveloper.Text), ("Nhà phát hành", _lblPublisher.Text),
+                ("Ngày phát hành", _lblRelease.Text)
+            }.Where(pair => !string.IsNullOrWhiteSpace(pair.Item2)).Select(pair => $"{pair.Item1}: {pair.Item2}"));
+            var platform = game.Platform ?? details?.Platform;
+            _lblPlatform.Text = string.IsNullOrWhiteSpace(platform) ? "" : $"Nền tảng: {platform}";
+            _lblBuyTitle.Text = $"Mua {game.Title}";
 
             var now = DateTime.UtcNow;
-            var isOnSale = game.SalePrice.HasValue
-                        && game.SaleStartAt.HasValue
-                        && game.SaleEndAt.HasValue
-                        && game.SaleStartAt.Value <= now
-                        && game.SaleEndAt.Value >= now;
+            var isOnSale = StorePromotion.IsSaleActive(game, now);
+            _displayedPrice = isOnSale ? game.SalePrice!.Value : game.Price;
             _priceBlock.SetPrice(game.Price, isOnSale ? game.SalePrice : null);
-            _lblSaleNote.Text = isOnSale ? "ƯU ĐÃI ĐẶC BIỆT! Kết thúc theo lịch khuyến mãi" : string.Empty;
+            _lblSaleNote.Text = isOnSale && game.SaleEndAt.HasValue
+                ? $"ƯU ĐÃI ĐẶC BIỆT! Kết thúc vào {game.SaleEndAt?.ToLocalTime():dd/MM/yyyy}" : string.Empty;
 
-            _lblDescription.Text = game.Description ?? "(không có mô tả)";
-            _lblShortDesc.Text = Truncate(game.Description ?? string.Empty, 220);
+            var summary = string.IsNullOrWhiteSpace(game.Description) ? details?.ShortDescription ?? "" : game.Description;
+            _lblShortDesc.Text = Truncate(summary, 260);
+            _lblShortDesc.AccessibleDescription = summary.Length > 260 ? summary : null;
             var (minReq, recReq) = ParseRequirements(game.SystemRequirementsJson);
             _lblReqMin.Text = string.IsNullOrWhiteSpace(minReq) ? "Chưa có thông tin cấu hình." : minReq;
             _lblReqRec.Text = string.IsNullOrWhiteSpace(recReq) ? "Chưa có thông tin cấu hình." : recReq;
             _lblGenres.Text = "Thể loại: " + (game.GenreNames.Count > 0
-                ? string.Join(", ", game.GenreNames) : "—");
+                ? string.Join(", ", game.GenreNames.Select(StoreCategory.DisplayName)) : "—");
 
-            var tags = ParseStringArray(game.CapsuleTagsJson);
-            if (tags.Count == 0) tags = game.TagNames.ToList();
-            _lblTags.Text = tags.Count > 0 ? string.Join("  ", tags.Take(8).Select(t => "#" + t.TrimStart('#'))) : string.Empty;
+            BindTags(SteamGameDetails.TagsFor(game));
             // T9c Bước 4: ẩn dòng Ngôn ngữ khi không có dữ liệu (trước đây hiện "Ngôn ngữ: —").
             _lblLanguages.Text = game.LanguageNames.Count > 0
                 ? "Ngôn ngữ: " + string.Join(", ", game.LanguageNames)
@@ -565,153 +635,186 @@ public class GameDetailForm : Form
             _lblLanguages.Visible = game.LanguageNames.Count > 0;
 
             SetMedia(game);
+            _ = LoadBackdropAsync(game.CoverImagePath);
+            _btnBuy.Enabled = _btnAddCart.Enabled = false;
 
             var wallet = await _walletService.GetMyWalletAsync();
-            _lblBalance.Text = $"Số dư ví: {FrostyTheme.FormatPrice(wallet.Balance)}";
             if (IsDisposed) return;
+            _lblBalance.Text = "Số dư ví: " + (wallet.Balance == 0 ? "0đ" : FrostyTheme.FormatPrice(wallet.Balance));
+            if (_displayedPrice > wallet.Balance && !game.HasPendingOrder)
+                _lblBalance.Text += $"    •    Cần thêm {FrostyTheme.FormatPrice(_displayedPrice - wallet.Balance)} để mua bằng ví";
             LayoutPage();
 
-            if (game.Status != "Approved")
-            {
-                _btnBuy.Enabled = false;
-                _btnBuy.Text = "Chưa mở bán";
-            }
-
-            _hasPurchased = await _reviewService.HasPurchasedGameAsync(_gameId);
+            await RefreshPurchaseAsync(game);
             if (IsDisposed) return;
-            if (_hasPurchased)
-            {
-                _lblOwned.Visible = true;
-                _lblOwned.Location = new Point(12, 54);
-                _lblBalance.Visible = false;
-                _priceBlock.Visible = false;
-                _btnBuy.Visible = false;
-                _btnAddCart.Visible = false;
-                _lblSaleNote.Visible = false;
-            }
 
-            _isWishlisted = await _wishlistService.IsInWishlistAsync(_gameId);
+            _releases = await _serviceProvider.GetRequiredService<IBuildService>().GetPublicReleasesAsync(_gameId);
+            if (IsDisposed) return;
+            ShowRelease(0);
+
+            var wishlist = await _wishlistService.GetMyWishlistAsync();
+            _wishlistCount = wishlist.Count;
+            _wishedIds = wishlist.Select(item => item.GameId).ToHashSet();
+            _isWishlisted = _wishedIds.Contains(_gameId);
+            if (IsDisposed) return;
             UpdateWishlistButton();
 
-            var reviews = await _reviewService.GetByGameAsync(_gameId);
-            if (IsDisposed) return;
-            var recommended = reviews.Count(r => r.IsRecommended == true);
-            var metaRatio = SteamMeta.TryGetPositiveRatio(game.FrostyKey, out var rr) ? rr : (double?)null;
-            _badgeSummary.SetReviews(recommended, reviews.Count,
-                game.SteamReviewCount > 0 ? game.SteamReviewCount : null, metaRatio);
-            _badgeTotal.SetReviews(recommended, reviews.Count,
-                game.SteamReviewCount > 0 ? game.SteamReviewCount : null, metaRatio);
-            _reviewPanelHeight = Math.Clamp(140 + Math.Min(reviews.Count, 18) * 23, 220, 560);
-
             await _reviewPanel.LoadAsync(_reviewService, _gameId);
-            _reviewPanel.SetPurchased(_hasPurchased);
             if (IsDisposed) return;
+            _reviewPanel.SetPurchased(_hasPurchased);
             LayoutPage();
+            var games = await _gameService.GetAllVisibleAsync();
+            if (IsDisposed) return;
+            StopPreview();
+            _related.Bind(SteamGameDetails.Related(game, games), _cache);
+            _related.Visible = _related.GameCount > 0;
+            LayoutPage();
+            if (_restoreScroll is int offset)
+            {
+                _scroller.AutoScrollPosition = new Point(0, offset);
+                _restoreScroll = null;
+            }
         });
     }
 
+    private void UpdateRatings(IReadOnlyList<ReviewDto> reviews)
+    {
+        if (IsDisposed || _currentGame is not { } game) return;
+        int positive = reviews.Count(r => r.IsRecommended ?? r.Rating >= 4);
+        var ratio = SteamMeta.TryGetPositiveRatio(game.FrostyKey, out var rr) ? rr : (double?)null;
+        int? total = game.SteamReviewCount > 0 ? game.SteamReviewCount : null;
+        SetRatingHints(positive, reviews.Count, total, ratio);
+        bool steam = total.HasValue && ratio.HasValue;
+        _badgeSummary.SetReviews(positive, reviews.Count, steam ? total : null, steam ? ratio : null);
+        _reviewKey.Text = total.HasValue ? "TỔNG ĐÁNH GIÁ" : "TRÊN PIPE HUB";
+        if (total is int count && !steam)
+        {
+            _badgeSummary.Text = $"{count:N0} đánh giá";
+            _badgeSummary.ForeColor = FrostyTheme.Text;
+        }
+        _ratingSource.Text = steam ? "ĐÁNH GIÁ TRÊN STEAM" : "ĐÁNH GIÁ TRÊN PIPE HUB";
+        _badgeTotal.Text = steam ? ReviewBadge.GetLevelLabelFromPct(ratio.GetValueOrDefault() * 100)
+            : ReviewBadge.GetLevelLabel(positive, reviews.Count);
+        _badgeTotal.ForeColor = _badgeSummary.ForeColor;
+        _ratingCount.Text = $"({(steam ? total : reviews.Count):N0} đánh giá)";
+        _totalLabel.Text = (total, ratio) switch
+        {
+            (int n, double r) => $"Tổng trên Steam    {n:N0} đánh giá   ·   {r * 100:0.#}% tích cực",
+            (int n, null) => $"Tổng số đánh giá trên Steam    {n:N0}",
+            _ => "Chưa có số liệu từ Steam"
+        };
+        _sampleLabel.Text = reviews.Count == 0 ? "Chưa có đánh giá trong Pipe Hub"
+            : $"Mẫu trên Pipe Hub    {reviews.Count:N0} đánh giá   ·   {positive * 100 / reviews.Count}% tích cực";
+        _sampleValue.Text = total != null && reviews.Count > 0
+            ? $"{positive * 100 / reviews.Count}% tích cực ({reviews.Count:N0})" : "";
+        LayoutPage();
+    }
+
+    private string? _posterPath;
     private void SetMedia(GameDto game)
     {
         _shots.Clear();
-        _shots.AddRange(ParseStringArray(game.ScreenshotsJson));
-        _mediaIndex = 0;
+        foreach (var path in ParseStringArray(game.ScreenshotsJson))
+            if (SteamGameCard.ResolveImagePath(path) is { } resolved)
+                _shots.Add(resolved);
 
-        var coverPath = game.CoverImagePath;
-        var capsule = CapsulePath(coverPath);
-        _ = _cache.LoadIntoAsync(_coverBox, capsule);
-        ShowMedia(0, fallbackCover: coverPath);
-
-        _thumbFlow.Controls.Clear();
-        // T9c Bước 4: chỉ hiện số thumbnail vừa bề rộng cột media ở 1280 (mỗi ô 126+6px,
-        // cộng ô Trailer) để nút Trailer không đè lên thumbnail cuối.
-        var mediaWNow = Math.Max(280, _page is null ? 760 : _page.Width - 48);
-        var fits = Math.Max(1, (mediaWNow - 132) / 132);
-        var thumbCount = Math.Min(6, fits);
-        var thumbPaths = _shots.Select(SteamGameCard.ResolveImagePath).Where(p => p is not null).Cast<string>().Take(thumbCount).ToList();
-        for (var i = 0; i < thumbPaths.Count; i++)
+        _ = _cache.LoadIntoAsync(_coverBox, game.CoverImagePath);
+        var folder = Path.GetDirectoryName(SteamGameCard.ResolveImagePath(game.CoverImagePath));
+        _posterPath = folder == null ? null : Path.Combine(folder, "library_hero.jpg");
+        if (!File.Exists(_posterPath)) _posterPath = null;
+        _description.Bind(game, _cache, _shots.Take(3).Select(shot =>
         {
-            var thumb = new PictureBox
+            string large = HdVariant(shot);
+            return File.Exists(large) ? large : shot;
+        }).ToArray());
+        while (_thumbFlow.Controls.Count > 0) _thumbFlow.Controls[0].Dispose();
+        _stripStart = 0;
+        _hasTrailer = Uri.TryCreate(game.TrailerUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https";
+        _btnTrailer.Visible = _hasTrailer;
+        for (int i = _hasTrailer ? -1 : 0; i < _shots.Count; i++)
+        {
+            var thumb = MediaBox();
+            int index = i;
+            thumb.Tag = index;
+            thumb.AccessibleName = i < 0 ? "Trailer" : $"Ảnh {i + 1}";
+            _hint.Bind(thumb, () => index < 0 ? "Phát trailer tại đây" : $"Xem ảnh {index + 1} / {_shots.Count}");
+            thumb.Click += (_, _) =>
             {
-                Size = new Size(126, 66),
-                Margin = new Padding(0, 0, 6, 0),
-                SizeMode = PictureBoxSizeMode.Normal,
-                BackColor = FrostyTheme.Panel,
-                Cursor = Cursors.Hand
+                ShowMedia(index);
+                if (index == -1) PlayTrailerHere(game);
             };
-            thumb.Paint += Media_Paint;
-            var capturedIndex = i;
-            thumb.Click += (_, _) => ShowMedia(capturedIndex);
-            _ = _cache.LoadIntoAsync(thumb, thumbPaths[i]);
             _thumbFlow.Controls.Add(thumb);
+            _ = _cache.LoadIntoAsync(thumb, i < 0 ? _posterPath ?? game.CoverImagePath : _shots[i]);
         }
-
-        var trailerTile = new Button
-        {
-            Text = "▶ Trailer",
-            Size = new Size(126, 66),
-            Margin = new Padding(0, 0, 6, 0),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = FrostyTheme.AccentDark,
-            ForeColor = Color.White,
-            Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-            Cursor = Cursors.Hand
-        };
-        trailerTile.FlatAppearance.BorderSize = 0;
-        trailerTile.Click += BtnTrailer_Click;
-        _thumbFlow.Controls.Add(trailerTile);
-
-        var hasShots = _shots.Count > 1;
-        _btnPrevMedia.Visible = hasShots;
-        _btnNextMedia.Visible = hasShots;
+        _btnPrevMedia.Visible = _btnNextMedia.Visible = MediaCount > 1;
+        ShowMedia(_hasTrailer ? -1 : 0);
+        LayoutPage();
     }
 
-    private void ShowMedia(int index, string? fallbackCover = null)
+    private int _mediaVersion;
+    private static string HdVariant(string path) => Path.Combine(Path.GetDirectoryName(path)!,
+        Path.GetFileNameWithoutExtension(path) + "_hd.jpg");
+
+    private async void ShowMedia(int index) => await LoadMediaAsync(index);
+
+    private async Task LoadMediaAsync(int index)
     {
-        if (_shots.Count == 0)
+        CloseInlineTrailer();
+        int version = ++_mediaVersion;
+        _mediaIndex = _hasTrailer && index == -1 ? -1 : _shots.Count == 0 ? 0 :
+            ((index % _shots.Count) + _shots.Count) % _shots.Count;
+        SelectThumbnail();
+        var path = _mediaIndex == -1 || _shots.Count == 0
+            ? SteamGameCard.ResolveImagePath(_currentGame?.CoverImagePath) : _shots[_mediaIndex];
+        if (path is null) return;
+        if (_mediaIndex < 0 || _shots.Count == 0)
         {
-            if (!string.IsNullOrWhiteSpace(fallbackCover))
-                _ = _cache.LoadIntoAsync(_mediaBox, fallbackCover);
+            var folder = Path.GetDirectoryName(path)!;
+            path = new[] { "capsule_616x353_2x.jpg", "capsule_616x353.jpg", "library_hero.jpg" }
+                .Select(file => Path.Combine(folder, file)).FirstOrDefault(File.Exists) ?? path;
+        }
+        if (_mediaIndex < 0 && _posterPath != null) path = _posterPath;
+        var hd = HdVariant(path);
+        var image = File.Exists(hd) ? await _cache.GetCopyAsync(hd) : null;
+        image ??= await _cache.GetCopyAsync(path);
+        if (IsDisposed || version != _mediaVersion)
+        {
+            image?.Dispose();
             return;
         }
-        _mediaIndex = ((index % _shots.Count) + _shots.Count) % _shots.Count;
-        _ = _cache.LoadIntoAsync(_mediaBox, _shots[_mediaIndex]);
+        var previous = _mediaBox.Image;
+        _mediaBox.Image = image;
+        previous?.Dispose();
+        _mediaBox.Invalidate(true);
+        _gallery?.Invalidate();
+        _thumbFlow.Invalidate(true);
     }
 
-    private void StepMedia(int direction) => ShowMedia(_mediaIndex + direction);
-
-    private static string? CapsulePath(string? cover)
+    private void StepMedia(int direction)
     {
-        if (string.IsNullOrWhiteSpace(cover)) return null;
-        var capsule = cover.Replace("cover.jpg", "capsule_616x353.jpg");
-        return SteamGameCard.ResolveImagePath(capsule) is not null ? capsule : cover;
+        if (_gallery != null)
+        {
+            if (_shots.Count > 0) ShowMedia((_mediaIndex + direction + _shots.Count) % _shots.Count);
+            return;
+        }
+        if (MediaCount < 2) return;
+        ShowMedia((CurrentTile + direction + MediaCount) % MediaCount - (_hasTrailer ? 1 : 0));
     }
 
     private void Media_Paint(object? sender, PaintEventArgs e)
     {
-        if (sender is not PictureBox pic) return;
-
-        if (pic.Image is not null)
+        if (sender is not PictureBox pic || pic.Width <= 0 || pic.Height <= 0) return;
+        var bounds = pic.ClientRectangle;
+        e.Graphics.Clear(pic.BackColor);
+        if (pic.Image is { } image) FrostyTheme.DrawStoreImage(e.Graphics, image, bounds);
+        else if (_currentGame is { } game) GeneratedCover.Draw(e.Graphics, bounds, game.Title);
+        if (pic.Tag is -1 || (pic == _mediaBox && _mediaIndex == -1))
+            DrawPlay(e.Graphics, bounds, Math.Min(bounds.Height, Px(pic == _mediaBox ? 92 : 48)));
+        if (pic.Tag is int i && i == _mediaIndex)
         {
-            var img = pic.Image;
-            var bounds = pic.ClientRectangle;
-            if (img.Width > 0 && img.Height > 0 && bounds.Width > 0 && bounds.Height > 0)
-            {
-                var scale = Math.Max((double)bounds.Width / img.Width, (double)bounds.Height / img.Height);
-                var w = (int)(img.Width * scale);
-                var h = (int)(img.Height * scale);
-                var x = (bounds.Width - w) / 2;
-                var y = (bounds.Height - h) / 2;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                e.Graphics.DrawImage(img, x, y, w, h);
-            }
-            return;
+            using var outline = new Pen(FrostyTheme.StoreWhite, Px(2)) { Alignment = PenAlignment.Inset };
+            e.Graphics.DrawRectangle(outline, 0, 0, bounds.Width - 1, bounds.Height - 1);
         }
-
-        FrostyTheme.DrawVerticalGradient(e.Graphics, pic.ClientRectangle, FrostyTheme.AccentDark, FrostyTheme.Panel);
-        var letter = string.IsNullOrWhiteSpace(_currentGame?.Title) ? "P" : _currentGame!.Title[..1].ToUpperInvariant();
-        using var letterFont = new Font("Segoe UI", 36F, FontStyle.Bold);
-        using var letterBrush = new SolidBrush(Color.FromArgb(140, 190, 230));
-        e.Graphics.DrawString(letter, letterFont, letterBrush, new PointF(12, 12));
     }
 
     private static string Truncate(string value, int maxLength) =>
@@ -739,7 +842,8 @@ public class GameDetailForm : Form
     private async void BtnBuy_Click(object? sender, EventArgs e)
     {
         var confirm = MessageBox.Show(
-            "Bạn có chắc chắn muốn mua game này?",
+            _displayedPrice == 0
+                ? "Thêm game miễn phí này vào thư viện?" : $"Mua game này với giá {_displayedPrice:N0} đ bằng ví?",
             "Xác nhận mua",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question);
@@ -753,7 +857,8 @@ public class GameDetailForm : Form
                 _btnBuy.Enabled = false;
                 _btnBuy.Text = "Đang xử lý...";
 
-                var result = await _orderService.PurchaseAsync(_gameId);
+                var result = await _orderService.PurchaseAsync(_gameId, expectedPrice: _displayedPrice);
+                if (IsDisposed) return;
 
                 if (!result.IsSuccess)
                 {
@@ -762,8 +867,7 @@ public class GameDetailForm : Form
                         "Mua game",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
-                    _btnBuy.Enabled = true;
-                    _btnBuy.Text = "Mua ngay";
+                    await LoadDataAsync();
                     return;
                 }
 
@@ -780,6 +884,8 @@ public class GameDetailForm : Form
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
 
+                if (Shell is { } main) await main.LoadWalletBalanceAsync();
+                if (IsDisposed) return;
                 _btnBuy.Text = "Đã mua";
                 _btnBuy.Enabled = false;
 
@@ -805,6 +911,7 @@ public class GameDetailForm : Form
 
     private void BtnTrailer_Click(object? sender, EventArgs e)
     {
+        CloseInlineTrailer();
         using var trailerForm = new TrailerForm(
             _currentGame?.Title ?? Text,
             _currentGame?.TrailerUrl,
@@ -814,30 +921,41 @@ public class GameDetailForm : Form
 
     private void UpdateWishlistButton()
     {
-        _btnWishlist.Text = _isWishlisted ? "♥ Đã lưu wishlist" : "♡ Wishlist";
+        _wishlistLink.SetCount(_wishlistCount);
+        _btnWishlist.Text = _isWishlisted ? "♥ Đã yêu thích" : "♡ Yêu thích";
     }
 
-    private async void BtnWishlist_Click(object? sender, EventArgs e)
+    private async void BtnWishlist_Click(object? sender, EventArgs e) => await ToggleWishlistAsync(_gameId);
+
+    private async Task ToggleWishlistAsync(int id)
     {
-        await this.RunSafeAsync(async () =>
+        if (_changingWishlist) return;
+        _changingWishlist = true;
+        try
         {
-            var result = _isWishlisted
-                ? await _wishlistService.RemoveAsync(_gameId)
-                : await _wishlistService.AddAsync(_gameId);
-
-            if (!result.IsSuccess)
+            await this.RunSafeAsync(async () =>
             {
-                MessageBox.Show(result.ErrorMessage ?? "Không cập nhật được wishlist.",
-                    "Wishlist", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            _isWishlisted = !_isWishlisted;
-            UpdateWishlistButton();
-        });
+                bool remove = _wishedIds.Contains(id);
+                var result = remove ? await _wishlistService.RemoveAsync(id) : await _wishlistService.AddAsync(id);
+                if (IsDisposed || Disposing) return;
+                if (!result.IsSuccess)
+                {
+                    MessageBox.Show(result.ErrorMessage ?? "Không cập nhật được danh sách yêu thích.",
+                        "Yêu thích", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (remove) _wishedIds.Remove(id);
+                else _wishedIds.Add(id);
+                _isWishlisted = _wishedIds.Contains(_gameId);
+                _wishlistCount = _wishedIds.Count;
+                _previewInfo.SetWished(id, !remove);
+                UpdateWishlistButton();
+            });
+        }
+        finally { _changingWishlist = false; }
     }
 
-    private static (string Minimum, string Recommended) ParseRequirements(string? json)
+    internal static (string Minimum, string Recommended) ParseRequirements(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return (string.Empty, string.Empty);
 
@@ -856,7 +974,17 @@ public class GameDetailForm : Form
                         ? prop.Value.GetString()
                         : prop.Value.GetRawText();
                     if (!string.IsNullOrWhiteSpace(value))
-                        lines.Add($"{prop.Name}: {value}");
+                    {
+                        var label = prop.Name switch
+                        {
+                            "OS" => "Hệ điều hành", "Processor" => "Bộ xử lý",
+                            "Memory" => "Bộ nhớ", "Graphics" => "Đồ họa",
+                            "Storage" => "Lưu trữ", "AdditionalNotes" => "Ghi chú",
+                            _ => prop.Name
+                        };
+                        value = value.Replace("Â·", "·").Replace("Â ", " ");
+                        lines.Add($"{label}: {value}");
+                    }
                 }
                 return string.Join(Environment.NewLine, lines);
             }
@@ -871,17 +999,39 @@ public class GameDetailForm : Form
 
     private async void BtnAddCart_Click(object? sender, EventArgs e)
     {
-        using var cartForm = ActivatorUtilities.CreateInstance<CartForm>(_serviceProvider);
-        if (_currentGame is not null) await cartForm.AddGameAsync(_currentGame);
-        cartForm.ShowDialog(this);
+        if (_currentGame is not { } game) return;
+        if (game.HasPendingOrder) { Shell?.OpenOrderHistoryPage(); return; }
+        _btnAddCart.Enabled = false;
+        try
+        {
+            await this.RunSafeAsync(async () =>
+            {
+                using var cart = ActivatorUtilities.CreateInstance<CartForm>(_serviceProvider);
+                if (!_inCart && !await cart.AddGameAsync(game)) return;
+                if (IsDisposed) return;
+                if (Shell is { } main) { main.OpenCartPage(); return; }
+                cart.ShowDialog(this);
+                if (!IsDisposed) await LoadDataAsync();
+            });
+        }
+        finally
+        {
+            if (!IsDisposed && !_hasPurchased && ReferenceEquals(game, _currentGame))
+                _btnAddCart.Enabled = true;
+        }
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            CloseInlineTrailer();
+            StopPreview();
+            _previewTimer.Dispose();
+            _previewWatch.Dispose();
+            _preview.Dispose();
+            _backdrop?.Dispose();
             _cache?.Dispose();
-            _titleFont?.Dispose();
         }
 
         base.Dispose(disposing);

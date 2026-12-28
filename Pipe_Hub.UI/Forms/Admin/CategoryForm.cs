@@ -40,6 +40,23 @@ public class CategoryForm : Form
         InitializeComponents();
         FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
 
+        Load += (_, _) =>
+        {
+            var count = WorkspaceStyle.Heading(this, Text, WorkspaceStyle.AdminWidth);
+            WorkspaceStyle.Toolbar(_toolStrip);
+            var grids = new[] { _gridGenre, _gridTag, _gridLanguage };
+            void Count()
+            {
+                if (_tabs.SelectedIndex >= 0) count.Text = $"{grids[_tabs.SelectedIndex].RowCount:N0} mục";
+            }
+            foreach (var grid in grids)
+            {
+                WorkspaceStyle.Grid(grid);
+                grid.RowsAdded += (_, _) => Count();
+                grid.RowsRemoved += (_, _) => Count();
+            }
+            _tabs.SelectedIndexChanged += (_, _) => Count();
+        };
         Load += async (s, e) => await RefreshAllAsync();
     }
 
@@ -52,7 +69,7 @@ public class CategoryForm : Form
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(900, 600);
         MinimumSize = new Size(700, 450);
-        Font = new Font("Segoe UI", 9F);
+        Font = FrostyTheme.UiFont;
 
         // ==== ToolStrip ====
         _toolStrip = new ToolStrip
@@ -70,10 +87,10 @@ public class CategoryForm : Form
         _toolStrip.Items.Add(_btnRefresh);
 
         // ==== Tabs ====
-        _tabs = new TabControl
+        _tabs = new CategoryTabs
         {
             Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 9F)
+            Font = FrostyTheme.UiFont
         };
         _tabs.TabPages.Add(BuildGenreTab());
         _tabs.TabPages.Add(BuildTagTab());
@@ -95,19 +112,94 @@ public class CategoryForm : Form
             MultiSelect = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             RowHeadersVisible = false,
-            BackgroundColor = Color.White,
+            BackgroundColor = FrostyTheme.PanelSoft,
             BorderStyle = BorderStyle.None
         };
     }
 
-    private static Button CreateActionButton(string text, int x, int y)
+    private sealed class CategoryTabs : TabControl
     {
-        return new Button
+        internal CategoryTabs()
         {
-            Text = text,
-            Location = new Point(x, y),
-            Size = new Size(90, 28)
-        };
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            SizeMode = TabSizeMode.Fixed;
+            ItemSize = new Size(148, 40);
+            SelectedIndexChanged += (_, _) => Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(FrostyTheme.Panel);
+            using var active = new SolidBrush(FrostyTheme.StoreTab);
+            using var line = new SolidBrush(FrostyTheme.Accent);
+            for (int i = 0; i < TabCount; i++)
+            {
+                var rect = GetTabRect(i);
+                if (SelectedIndex == i)
+                {
+                    e.Graphics.FillRectangle(active, rect);
+                    e.Graphics.FillRectangle(line, rect.Left, rect.Bottom - 2, rect.Width, 2);
+                }
+                TextRenderer.DrawText(e.Graphics, TabPages[i].Text, FrostyTheme.StoreText(DeviceDpi).Nav, rect,
+                    SelectedIndex == i ? FrostyTheme.StoreWhite : FrostyTheme.Text,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            }
+        }
+    }
+
+    private static Control BuildEditor((string Label, TextBox Field)[] fields,
+        EventHandler add, EventHandler edit, EventHandler remove)
+    {
+        var panel = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = fields.Length + 3, RowCount = 2,
+            Height = 94, BackColor = FrostyTheme.PanelSoft, Padding = new Padding(12, 8, 12, 12), Tag = FrostyTheme.StoreStyled };
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
+        var errors = new ErrorProvider { BlinkStyle = ErrorBlinkStyle.NeverBlink };
+        panel.Disposed += (_, _) => errors.Dispose();
+        bool Check(int index)
+        {
+            var (label, box) = fields[index];
+            int limit = index == 0 ? 100 : box.MaxLength;
+            string error = index == 0 && string.IsNullOrWhiteSpace(box.Text) ? $"Vui lòng nhập {label.ToLower()}."
+                : box.Text.Trim().Length > limit ? $"{label} tối đa {limit} ký tự." : "";
+            errors.SetError(box, error);
+            return error.Length == 0;
+        }
+        for (int i = 0; i < fields.Length; i++)
+        {
+            var (label, box) = fields[i];
+            int index = i;
+            box.Validating += (_, _) => Check(index);
+            box.TextChanged += (_, _) => errors.SetError(box, "");
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / fields.Length));
+            panel.Controls.Add(new Label { Text = label, Dock = DockStyle.Fill, ForeColor = FrostyTheme.Text,
+                TextAlign = ContentAlignment.MiddleLeft, Font = FrostyTheme.HeaderFont }, i, 0);
+            box.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            box.Margin = new Padding(4, 0, 16, 0);
+            FrostyTheme.ApplyTextBox(box);
+            panel.Controls.Add(box, i, 1);
+        }
+        void ActionButton(string caption, EventHandler click, bool primary)
+        {
+            var button = new Pipe_Hub.UI.Controls.FrostyButton(primary: primary) { Text = caption, Dock = DockStyle.Fill };
+            button.Click += (sender, e) =>
+            {
+                if (click != remove)
+                {
+                    bool valid = true;
+                    for (int i = 0; i < fields.Length; i++) valid &= Check(i);
+                    if (!valid) return;
+                }
+                click(sender, e);
+            };
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108));
+            panel.Controls.Add(button, panel.ColumnStyles.Count - 1, 1);
+        }
+        ActionButton("Thêm", add, true);
+        ActionButton("Sửa", edit, false);
+        ActionButton("Xóa", remove, false);
+        return panel;
     }
 
     // =====================================================================
@@ -121,29 +213,10 @@ public class CategoryForm : Form
         _gridGenre = CreateGrid();
         _gridGenre.SelectionChanged += (s, e) => SyncGenreSelection();
 
-        var panel = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 130,
-            Padding = new Padding(10)
-        };
-
-        panel.Controls.Add(new Label { Text = "Tên thể loại:", Location = new Point(10, 15), Size = new Size(80, 25) });
-        _txtGenreName = new TextBox { Location = new Point(100, 12), Size = new Size(250, 25) };
-        panel.Controls.Add(_txtGenreName);
-
-        panel.Controls.Add(new Label { Text = "Mô tả:", Location = new Point(10, 50), Size = new Size(80, 25) });
-        _txtGenreDescription = new TextBox { Location = new Point(100, 47), Size = new Size(250, 25) };
-        panel.Controls.Add(_txtGenreDescription);
-
-        var btnAdd = CreateActionButton("Thêm", 100, 85);
-        btnAdd.Click += BtnGenreAdd_Click;
-        var btnEdit = CreateActionButton("Sửa", 200, 85);
-        btnEdit.Click += BtnGenreEdit_Click;
-        var btnDelete = CreateActionButton("Xóa", 300, 85);
-        btnDelete.Click += BtnGenreDelete_Click;
-
-        panel.Controls.AddRange(new Control[] { btnAdd, btnEdit, btnDelete });
+        _txtGenreName = new TextBox();
+        _txtGenreDescription = new TextBox { MaxLength = 500 };
+        var panel = BuildEditor([("Tên thể loại", _txtGenreName), ("Mô tả", _txtGenreDescription)],
+            BtnGenreAdd_Click, BtnGenreEdit_Click, BtnGenreDelete_Click);
 
         tab.Controls.Add(_gridGenre);
         tab.Controls.Add(panel);
@@ -296,25 +369,9 @@ public class CategoryForm : Form
         _gridTag = CreateGrid();
         _gridTag.SelectionChanged += (s, e) => SyncTagSelection();
 
-        var panel = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 95,
-            Padding = new Padding(10)
-        };
-
-        panel.Controls.Add(new Label { Text = "Tên thẻ:", Location = new Point(10, 15), Size = new Size(80, 25) });
-        _txtTagName = new TextBox { Location = new Point(100, 12), Size = new Size(250, 25) };
-        panel.Controls.Add(_txtTagName);
-
-        var btnAdd = CreateActionButton("Thêm", 100, 50);
-        btnAdd.Click += BtnTagAdd_Click;
-        var btnEdit = CreateActionButton("Sửa", 200, 50);
-        btnEdit.Click += BtnTagEdit_Click;
-        var btnDelete = CreateActionButton("Xóa", 300, 50);
-        btnDelete.Click += BtnTagDelete_Click;
-
-        panel.Controls.AddRange(new Control[] { btnAdd, btnEdit, btnDelete });
+        _txtTagName = new TextBox();
+        var panel = BuildEditor([("Tên thẻ", _txtTagName)],
+            BtnTagAdd_Click, BtnTagEdit_Click, BtnTagDelete_Click);
 
         tab.Controls.Add(_gridTag);
         tab.Controls.Add(panel);
@@ -458,29 +515,10 @@ public class CategoryForm : Form
         _gridLanguage = CreateGrid();
         _gridLanguage.SelectionChanged += (s, e) => SyncLanguageSelection();
 
-        var panel = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = 130,
-            Padding = new Padding(10)
-        };
-
-        panel.Controls.Add(new Label { Text = "Tên ngôn ngữ:", Location = new Point(10, 15), Size = new Size(80, 25) });
-        _txtLanguageName = new TextBox { Location = new Point(100, 12), Size = new Size(250, 25) };
-        panel.Controls.Add(_txtLanguageName);
-
-        panel.Controls.Add(new Label { Text = "Mã (Code):", Location = new Point(10, 50), Size = new Size(80, 25) });
-        _txtLanguageCode = new TextBox { Location = new Point(100, 47), Size = new Size(250, 25) };
-        panel.Controls.Add(_txtLanguageCode);
-
-        var btnAdd = CreateActionButton("Thêm", 100, 85);
-        btnAdd.Click += BtnLanguageAdd_Click;
-        var btnEdit = CreateActionButton("Sửa", 200, 85);
-        btnEdit.Click += BtnLanguageEdit_Click;
-        var btnDelete = CreateActionButton("Xóa", 300, 85);
-        btnDelete.Click += BtnLanguageDelete_Click;
-
-        panel.Controls.AddRange(new Control[] { btnAdd, btnEdit, btnDelete });
+        _txtLanguageName = new TextBox();
+        _txtLanguageCode = new TextBox { MaxLength = 10 };
+        var panel = BuildEditor([("Tên ngôn ngữ", _txtLanguageName), ("Mã ngôn ngữ", _txtLanguageCode)],
+            BtnLanguageAdd_Click, BtnLanguageEdit_Click, BtnLanguageDelete_Click);
 
         tab.Controls.Add(_gridLanguage);
         tab.Controls.Add(panel);

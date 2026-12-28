@@ -4,19 +4,25 @@ using Pipe_Hub.UI.Helpers;
 namespace Pipe_Hub.UI.Controls;
 
 /// <summary>
-/// Lưới "Ưu đãi đặc biệt" kiểu PipeWeb: tối đa 8 capsule (4x2) tự vẽ trong một control duy nhất.
-/// Ảnh chỉ tải cho các ô hiển thị qua ImageCache dùng chung; nhãn góc trên-trái theo mức giảm,
-/// khối giá đè góc dưới-phải. Hover/bấm qua hit-test ô.
+/// Lưới ưu đãi và bìa sự kiện. Bìa dọc ghép giá lên góc dưới, thẻ ngang dành hàng riêng.
 /// </summary>
 public sealed class DealsGridControl : Control
 {
-    private const int Cols = 4;
-    private const int MaxRows = 2;
-    private const int Gap = 8;
+    private readonly bool _posters;
+    internal bool ShowTitles;
+    private int TitleHeight => ShowTitles ? FrostyTheme.StorePixels(28, DeviceDpi) : 0;
+    internal Rectangle ImageBounds(Rectangle cell) => _posters ? cell :
+        new(cell.X, cell.Y, cell.Width, cell.Height - PriceHeight(DeviceDpi) - TitleHeight);
+    private int _columns = 4;
+    private int MaxRows => _posters ? 1 : 4;
+    private int Gap => FrostyTheme.StorePixels(_posters ? 16 : 12, DeviceDpi);
+    // Các file library_600x900.jpg hiện có thực tế chỉ rộng 300 px.
+    internal int PosterRowWidth(int width) => Math.Min(width, 3 * 360 + 2 * Gap);
+    internal static int PriceHeight(int dpi) => FrostyTheme.StorePixels(28, dpi);
 
     private List<GameDto> _games = new();
 
-    /// <summary>Số game đang hiển thị (tối đa 8) — dùng cho log bố cục.</summary>
+    /// <summary>Số game đang hiển thị.</summary>
     public int GameCount => _games.Count;
     private readonly List<Image?> _images = new();
     private ImageCache? _cache;
@@ -28,18 +34,24 @@ public sealed class DealsGridControl : Control
     /// <summary>Đang rê trên ô game (kèm hình chữ nhật màn hình của ô) hoặc rời khỏi mọi ô (game = null).</summary>
     public event Action<GameDto?, Rectangle>? CellHovered;
 
-    public DealsGridControl()
+    public DealsGridControl() : this(false) { }
+
+    internal DealsGridControl(bool posters)
     {
+        _posters = posters;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         TabStop = false;
-        BackColor = FrostyTheme.Page;
+        BackColor = posters ? FrostyTheme.CampaignBase : FrostyTheme.Panel;
     }
 
-    /// <summary>Gán danh sách game (tối đa 8 ô) và tải ảnh bìa cho các ô sẽ hiện.</summary>
-    public void Bind(IReadOnlyList<GameDto> games, ImageCache cache)
+    /// <summary>Gán danh sách game và tải ảnh bìa cho các ô sẽ hiện.</summary>
+    public void Bind(IReadOnlyList<GameDto> games, ImageCache cache) => Bind(games, cache, false);
+
+    internal void Bind(IReadOnlyList<GameDto> games, ImageCache cache, bool threeColumns)
     {
+        _columns = _posters || threeColumns ? 3 : 4;
         _cache = cache;
-        _games = games.Take(Cols * MaxRows).ToList();
+        _games = games.Take(_columns * MaxRows).ToList();
         foreach (var img in _images) img?.Dispose();
         _images.Clear();
         for (var i = 0; i < _games.Count; i++) _images.Add(null);
@@ -51,7 +63,7 @@ public sealed class DealsGridControl : Control
     private async void LoadCellImage(int index, GameDto game)
     {
         if (_cache is null) return;
-        var img = await _cache.GetCopyAsync(SteamGameCard.ResolveImagePath(game.CoverImagePath));
+        var img = await _cache.GetCopyAsync(_posters ? PosterPath(game) : CapsulePath(game.CoverImagePath));
         if (img is null) return;
         if (IsDisposed || index >= _images.Count || !ReferenceEquals(_games[index], game))
         {
@@ -63,14 +75,35 @@ public sealed class DealsGridControl : Control
         Invalidate(CellRect(index));
     }
 
-    private int CellWidthFor(int width) => Math.Max(80, (width - (Cols - 1) * Gap) / Cols);
-    private static int CellHeightFor(int cellW) => Math.Max(40, cellW * 353 / 616);
+    internal static string? PosterPath(GameDto game)
+    {
+        var folder = Path.GetDirectoryName(SteamGameCard.ResolveImagePath(game.CoverImagePath));
+        if (string.IsNullOrEmpty(folder)) return null;
+        var path = Path.Combine(folder, "library_600x900.jpg");
+        return File.Exists(path) ? path : null;
+    }
 
-    private int Rows => Math.Max(1, (int)Math.Ceiling(_games.Count / (double)Cols));
+    internal static string? CapsulePath(string? cover)
+    {
+        var path = SteamGameCard.ResolveImagePath(cover);
+        if (path is not null && Path.GetFileName(path).Equals("cover.jpg", StringComparison.OrdinalIgnoreCase))
+        {
+            var capsule = Path.Combine(Path.GetDirectoryName(path) ?? "", "capsule_616x353.jpg");
+            if (File.Exists(capsule)) path = capsule;
+        }
+        return path;
+    }
+
+    private int CellWidthFor(int width) => Math.Max(80, (width - (_columns - 1) * Gap) / _columns);
+    private int CellHeightFor(int cellW) => _posters ? cellW * 6 / 5 :
+        Math.Max(40, (cellW * 9 + 8) / 16) + PriceHeight(DeviceDpi) + TitleHeight;
+
+    private int Rows => Math.Max(1, (int)Math.Ceiling(_games.Count / (double)_columns));
 
     /// <summary>Chiều cao cần thiết cho một chiều rộng cho trước (form cha dùng để đặt chiều cao vùng ưu đãi).</summary>
     public int PreferredHeightForWidth(int width)
     {
+        if (_games.Count == 0) return 0;
         var cellH = CellHeightFor(CellWidthFor(width));
         var rows = Math.Min(Rows, MaxRows);
         return rows * cellH + (rows - 1) * Gap;
@@ -80,9 +113,13 @@ public sealed class DealsGridControl : Control
     {
         var cellW = CellWidthFor(ClientSize.Width);
         var cellH = CellHeightFor(cellW);
-        var col = index % Cols;
-        var row = index / Cols;
-        return new Rectangle(col * (cellW + Gap), row * (cellH + Gap), cellW, cellH);
+        var col = index % _columns;
+        var row = index / _columns;
+        // Phân đều các pixel lẻ để cạnh phải trùng với đường kẻ ở tiêu đề.
+        int usable = ClientSize.Width - (_columns - 1) * Gap;
+        int left = col * usable / _columns;
+        int right = (col + 1) * usable / _columns;
+        return new Rectangle(left + col * Gap, row * (cellH + Gap), right - left, cellH);
     }
 
     private int IndexAt(Point p)
@@ -97,7 +134,7 @@ public sealed class DealsGridControl : Control
         base.OnMouseMove(e);
         var idx = IndexAt(e.Location);
         Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
-        if (idx == _hoverIndex) return;
+        if (idx < 0 && _hoverIndex < 0) return;
         _hoverIndex = idx;
         CellHovered?.Invoke(
             idx >= 0 ? _games[idx] : null,
@@ -123,92 +160,83 @@ public sealed class DealsGridControl : Control
         if (idx >= 0) GameClicked?.Invoke(_games[idx]);
     }
 
-    private static int DiscountPercent(GameDto g) =>
+    internal static int DiscountPercent(GameDto g) =>
         g.Price > 0 && g.SalePrice.HasValue && g.SalePrice.Value < g.Price
             ? (int)Math.Round((1 - (double)g.SalePrice.Value / (double)g.Price) * 100)
             : 0;
 
-    // Nhãn theo mức giảm như bản web (DealLabel): ≥75% giảm sâu, ≥60% ưu đãi hôm nay, còn lại ưu đãi cuối tuần.
-    private static string DealLabel(int pct) =>
-        pct >= 75 ? "GIẢM SÂU" : pct >= 60 ? "ƯU ĐÃI HÔM NAY" : "ƯU ĐÃI CUỐI TUẦN";
-
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(FrostyTheme.Page);
-
-        using var labelFont = new Font("Segoe UI", 8F, FontStyle.Bold);
-        using var badgeFont = new Font("Segoe UI", 9F, FontStyle.Bold);
-        using var oldFont = new Font("Segoe UI", 9F, FontStyle.Strikeout);
-        using var newFont = new Font("Segoe UI", 10F, FontStyle.Bold);
-
+        g.Clear(BackColor);
         for (var i = 0; i < _games.Count; i++)
         {
-            var game = _games[i];
             var rect = CellRect(i);
-            var img = i < _images.Count ? _images[i] : null;
-            if (img is not null)
+            if (!rect.IntersectsWith(e.ClipRectangle) || rect.Width <= 0) continue;
+            var game = _games[i];
+            var art = ImageBounds(rect);
+            if (_images[i] is { } img) FrostyTheme.DrawStoreImage(g, img, art, alignTop: _posters);
+            else if (art.Width > 0) GeneratedCover.Draw(g, art, game.Title);
+            if (ShowTitles)
             {
-                var scale = Math.Max((double)rect.Width / img.Width, (double)rect.Height / img.Height);
-                var w = (int)(img.Width * scale);
-                var h = (int)(img.Height * scale);
-                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                g.DrawImage(img, rect.X - (w - rect.Width) / 2, rect.Y - (h - rect.Height) / 2, w, h);
+                TextRenderer.DrawText(g, game.Title, FrostyTheme.StoreText(DeviceDpi).Nav,
+                    new Rectangle(rect.Left, art.Bottom, rect.Width, TitleHeight), FrostyTheme.StoreWhite,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.EndEllipsis);
             }
-            else
+            DrawPrice(g, rect, game, DiscountPercent(game), DeviceDpi);
+        }
+    }
+
+    internal static void DrawPrice(Graphics g, Rectangle rect, GameDto game, int pct, int dpi)
+    {
+        int Px(int value) => FrostyTheme.StorePixels(value, dpi);
+        var fonts = FrostyTheme.StoreText(dpi);
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
+            TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.PreserveGraphicsClipping;
+        int Measure(string value, Font font) => TextRenderer.MeasureText(g, value, font, Size.Empty, flags).Width;
+        using var overlay = new SolidBrush(FrostyTheme.StorePrice);
+        using var chip = new SolidBrush(FrostyTheme.DiscountBright);
+        var final = FrostyTheme.FormatPrice(pct > 0 ? game.SalePrice!.Value : game.Price);
+        var old = FrostyTheme.FormatPrice(game.Price);
+        var discount = $"-{pct}%";
+        var font = fonts.Nav;
+        var oldFont = fonts.OldPrice;
+        int pad = Px(5);
+        int finalW = Measure(final, font);
+        int oldW = pct > 0 ? Measure(old, oldFont) + pad : 0;
+        int chipW = pct > 0 ? Measure(discount, font) + 2 * pad : 0;
+        int total = finalW + oldW + chipW + 2 * pad;
+        if (total > rect.Width)
+        {
+            font = fonts.SmallBold;
+            pad = Px(2);
+            finalW = Measure(final, font);
+            oldW = pct > 0 ? Measure(old, oldFont) + pad : 0;
+            chipW = pct > 0 ? Measure(discount, font) + 2 * pad : 0;
+            total = finalW + oldW + chipW + 2 * pad;
+        }
+        // Ở cửa sổ rất hẹp, ưu tiên giá bán và % giảm, không vẽ lấn sang ô bên trái.
+        bool showOld = total <= rect.Width && pct > 0;
+        if (!showOld) total -= oldW;
+        total = Math.Min(total, rect.Width);
+        int height = PriceHeight(dpi);
+        var price = new Rectangle(rect.Right - total, rect.Bottom - height, total, height);
+        g.FillRectangle(overlay, price);
+        if (pct > 0)
+        {
+            var badge = new Rectangle(price.X, price.Y, chipW, height);
+            g.FillRectangle(chip, badge);
+            TextRenderer.DrawText(g, discount, font, badge, FrostyTheme.StorePrice, flags);
+            if (showOld)
             {
-                GeneratedCover.Draw(g, rect, game.Title);
-            }
-
-            // Nhãn mức ưu đãi ở góc trên-trái.
-            var pct = DiscountPercent(game);
-            var label = DealLabel(pct);
-            var labelSize = TextRenderer.MeasureText(label, labelFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding);
-            var labelRect = new Rectangle(rect.X + 6, rect.Y + 6, labelSize.Width + 10, labelSize.Height + 5);
-            using (var brush = new SolidBrush(Color.FromArgb(215, 13, 18, 24)))
-                g.FillRectangle(brush, labelRect);
-            TextRenderer.DrawText(g, label, labelFont,
-                new Rectangle(labelRect.X + 5, labelRect.Y + 2, labelSize.Width, labelSize.Height),
-                Color.White, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-
-            // Khối giá đè góc dưới-phải: chip % (nếu giảm) + giá gốc gạch + giá cuối.
-            var effective = pct > 0 ? game.SalePrice!.Value : game.Price;
-            var priceTexts = new List<(string Text, Font Font, Color Color, Color? ChipBg)>();
-            if (pct > 0)
-            {
-                priceTexts.Add(($"-{pct}%", badgeFont, FrostyTheme.Lime, FrostyTheme.DiscountBg));
-                priceTexts.Add((FrostyTheme.FormatPrice(game.Price), oldFont, FrostyTheme.TextMuted, null));
-            }
-            priceTexts.Add((effective <= 0 ? "Miễn phí" : FrostyTheme.FormatPrice(effective),
-                newFont, effective <= 0 ? Color.White : FrostyTheme.Lime, null));
-
-            var totalW = 0;
-            foreach (var (text, font, _, chip) in priceTexts)
-                totalW += TextRenderer.MeasureText(text, font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width + (chip is not null ? 10 : 6);
-            var priceRect = new Rectangle(rect.Right - totalW - 10, rect.Bottom - 28, totalW, 22);
-            using (var brush = new SolidBrush(Color.FromArgb(200, 13, 18, 24)))
-                g.FillRectangle(brush, priceRect);
-
-            var x = priceRect.X + 5;
-            foreach (var (text, font, color, chip) in priceTexts)
-            {
-                var tw = TextRenderer.MeasureText(text, font, new Size(int.MaxValue, 0), TextFormatFlags.NoPadding).Width;
-                if (chip is not null)
-                {
-                    using var brush = new SolidBrush(chip.Value);
-                    g.FillRectangle(brush, x, priceRect.Y + 3, tw + 8, priceRect.Height - 6);
-                    TextRenderer.DrawText(g, text, font, new Rectangle(x + 4, priceRect.Y + 2, tw, priceRect.Height - 4),
-                        color, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                    x += tw + 8 + 5;
-                }
-                else
-                {
-                    TextRenderer.DrawText(g, text, font, new Rectangle(x, priceRect.Y + 2, tw, priceRect.Height - 4),
-                        color, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                    x += tw + 6;
-                }
+                var original = new Rectangle(badge.Right + pad, price.Y, oldW - pad, height);
+                TextRenderer.DrawText(g, old, oldFont, original, FrostyTheme.TextMuted, flags);
             }
         }
+        int amountW = Math.Max(1, Math.Min(finalW, total - chipW - pad));
+        var amount = new Rectangle(rect.Right - pad - amountW, price.Y, amountW, height);
+        TextRenderer.DrawText(g, final, font, amount, FrostyTheme.StoreWhite, flags);
     }
 
     protected override void Dispose(bool disposing)
