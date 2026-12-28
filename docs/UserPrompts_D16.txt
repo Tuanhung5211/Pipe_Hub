@@ -1,9 +1,0 @@
-# USER PROMPTS — PIPE_HUB (D16)
-
-> Bắt đầu: 2026-10-22
-> Tiếp nối UserPrompts_D15.txt.
-
-[Task 1 — D16.1] Tạo IPaymentGateway + record PaymentRequest/PaymentResponse + VnPaySandboxClient (Guid TransactionId, Task.Delay 500ms, URL sandbox?txn=<guid>, callback chứa "vnp_ResponseCode=00"); không DI, không UI, không menu, không commit.
-[Task 2 — D16.2] Đổi VnPaySandboxClient sang static HttpClient (Timeout 5s) + GetAsync URL sandbox (bỏ log Serilog theo xác nhận); tạo IPaymentService + PaymentService (inject DbContextFactory/IPaymentGateway/ILogService/CurrentUserContext; check login + ownership + Pending; CreateTopUpPaymentUrlAsync trả Result<string>; ProcessCallbackAsync verify callback); không DI, không UI, không menu, không commit.
-[Task 3 — D16.3] Thêm CreateMarketingPaymentUrlAsync (check IsPublisher) vào IPaymentService/PaymentService; tạo MarketingPaymentForm (600x400, ComboBox 3 gói + Label giá + nút VNPay + nút giả lập callback ẩn, mở URL bằng Process.Start, callback "vnp_ResponseCode=00"); không DI, không menu, không commit.
-[Task 4 — D16.4] DI IPaymentGateway/IPaymentService (BLL) + MarketingPaymentForm (UI); thay placeholder Publisher "Thanh toán Marketing" bằng menu thật mở MDI; build + test; commit D16 "D16: Marketing Payment UI & VNPay Sandbox Integration" (không push, không add .resx/docs/opencode.json).

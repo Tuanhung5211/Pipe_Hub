@@ -1,5 +1,0 @@
-[Task 1 — D20.1] Fix 6 lỗi Critical Security & Logic (8 file): phân quyền GameService/KeyService/SystemConfigService, chống Double Top-Up (WalletService), VNPay txn + bỏ fallback callback (VnPaySandboxClient, PaymentService), rollback sau commit (OrderService), validation giá sale (GameService.UpdateAsync).
-[Task 2 — D20.2] Fix 2 lỗi UI Critical: ReportForm.PrintPreview in trang trắng (reset rowIndex bằng BeginPrint + pageNumber) và MarketingPaymentForm callback thiếu txn (thêm &txn=999999).
-[Task 3 — D20.3] Fix lệch múi giờ UTC/Local: filter Local→UTC (ReportForm, LogViewerForm, PublisherReportForm), grid UTC→Local (OrderHistoryForm, ReportForm, LogViewerForm, PublisherReportForm), GroupBy doanh thu theo Local trong RAM (ReportService).
-[Task 4 — D20.4] Fix rò rỉ bộ nhớ: DI CreateScope per form (MainForm.OpenMdiChild, MenuChangePassword_Click, LoginForm.BtnRegister_Click) + using var Dialog (StoreForm, LibraryForm).
-[Task 5 — D20.5] Build + Test lần cuối, stage 3 thư mục BLL/UI/Tests (không add docs/, opencode.json, .resx), commit "D20: Fix critical bugs from audit (...)".

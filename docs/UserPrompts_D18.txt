@@ -1,8 +1,0 @@
-# USER PROMPTS — PIPE_HUB (D18)
-
-> Bắt đầu: 2026-10-22
-> Tiếp nối UserPrompts_D17.txt.
-
-[Task 1 — D18.1] Tạo DTO PlayerLocationDto (UserId, Username, FullName, Country, Latitude, Longitude); thêm GetPlayersWithLocationAsync vào IUserService + UserService (filter IsActive + Latitude/Longitude HasValue, OrderBy Username, map DTO); không UI, không DI, không menu, không commit.
-[Task 2 — D18.2] Tạo MapForm UI (Forms/Shared, kế thừa Form, inject IUserService): ToolStrip "Làm mới" + Panel Fill + StatusStrip; GDI+ vẽ nền xanh đen, lưới kinh/vĩ độ mỗi 30 độ, chấm đỏ 12px theo công thức (Lon+180)/360, (90-Lat)/180; MouseMove hiện ToolTip tên + quốc gia; F5 refresh; không DI, không wire menu, không commit.
-[Task 3 — D18.3] DI MapForm trong Program.cs; thay placeholder "Bản đồ cộng đồng" (Player) và "Bản đồ người chơi" (Publisher) bằng menu thật OpenMdiChild<MapForm>; build + test; commit D18 "D18: Community Map UI (GDI+ render, player locations)" (không push, không add .resx/docs/opencode.json).
