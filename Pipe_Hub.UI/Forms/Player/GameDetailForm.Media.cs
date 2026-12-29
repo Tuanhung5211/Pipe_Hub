@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using Microsoft.Web.WebView2.WinForms;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.UI.Controls;
@@ -182,5 +183,112 @@ public partial class GameDetailForm
         }
         if (keyData == Keys.Escape && _inlineTrailer != null) { CloseInlineTrailer(); return true; }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private string? _posterPath;
+    private void SetMedia(GameDto game)
+    {
+        _shots.Clear();
+        foreach (var path in GameMetadata.ReadStrings(game.ScreenshotsJson))
+            if (SteamGameCard.ResolveImagePath(path) is { } resolved)
+                _shots.Add(resolved);
+
+        _ = _cache.LoadIntoAsync(_coverBox, game.CoverImagePath);
+        var folder = Path.GetDirectoryName(SteamGameCard.ResolveImagePath(game.CoverImagePath));
+        _posterPath = folder == null ? null : Path.Combine(folder, "library_hero.jpg");
+        if (!File.Exists(_posterPath)) _posterPath = null;
+        _description.Bind(game, _cache, _shots.Take(3).Select(shot =>
+        {
+            string large = HdVariant(shot);
+            return File.Exists(large) ? large : shot;
+        }).ToArray());
+        while (_thumbFlow.Controls.Count > 0) _thumbFlow.Controls[0].Dispose();
+        _stripStart = 0;
+        _hasTrailer = Uri.TryCreate(game.TrailerUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https";
+        _btnTrailer.Visible = _hasTrailer;
+        for (int i = _hasTrailer ? -1 : 0; i < _shots.Count; i++)
+        {
+            var thumb = MediaBox();
+            int index = i;
+            thumb.Tag = index;
+            thumb.AccessibleName = i < 0 ? "Trailer" : $"Ảnh {i + 1}";
+            _hint.Bind(thumb, () => index < 0 ? "Phát trailer tại đây" : $"Xem ảnh {index + 1} / {_shots.Count}");
+            thumb.Click += (_, _) =>
+            {
+                ShowMedia(index);
+                if (index == -1) PlayTrailerHere(game);
+            };
+            _thumbFlow.Controls.Add(thumb);
+            _ = _cache.LoadIntoAsync(thumb, i < 0 ? _posterPath ?? game.CoverImagePath : _shots[i]);
+        }
+        _btnPrevMedia.Visible = _btnNextMedia.Visible = MediaCount > 1;
+        ShowMedia(_hasTrailer ? -1 : 0);
+        LayoutPage();
+    }
+
+    private int _mediaVersion;
+    private static string HdVariant(string path) => Path.Combine(Path.GetDirectoryName(path)!,
+        Path.GetFileNameWithoutExtension(path) + "_hd.jpg");
+
+    private async void ShowMedia(int index) => await LoadMediaAsync(index);
+
+    private async Task LoadMediaAsync(int index)
+    {
+        CloseInlineTrailer();
+        int version = ++_mediaVersion;
+        _mediaIndex = _hasTrailer && index == -1 ? -1 : _shots.Count == 0 ? 0 :
+            ((index % _shots.Count) + _shots.Count) % _shots.Count;
+        SelectThumbnail();
+        var path = _mediaIndex == -1 || _shots.Count == 0
+            ? SteamGameCard.ResolveImagePath(_currentGame?.CoverImagePath) : _shots[_mediaIndex];
+        if (path is null) return;
+        if (_mediaIndex < 0 || _shots.Count == 0)
+        {
+            var folder = Path.GetDirectoryName(path)!;
+            path = new[] { "capsule_616x353_2x.jpg", "capsule_616x353.jpg", "library_hero.jpg" }
+                .Select(file => Path.Combine(folder, file)).FirstOrDefault(File.Exists) ?? path;
+        }
+        if (_mediaIndex < 0 && _posterPath != null) path = _posterPath;
+        var hd = HdVariant(path);
+        var image = File.Exists(hd) ? await _cache.GetCopyAsync(hd) : null;
+        image ??= await _cache.GetCopyAsync(path);
+        if (IsDisposed || version != _mediaVersion)
+        {
+            image?.Dispose();
+            return;
+        }
+        var previous = _mediaBox.Image;
+        _mediaBox.Image = image;
+        previous?.Dispose();
+        _mediaBox.Invalidate(true);
+        _gallery?.Invalidate();
+        _thumbFlow.Invalidate(true);
+    }
+
+    private void StepMedia(int direction)
+    {
+        if (_gallery != null)
+        {
+            if (_shots.Count > 0) ShowMedia((_mediaIndex + direction + _shots.Count) % _shots.Count);
+            return;
+        }
+        if (MediaCount < 2) return;
+        ShowMedia((CurrentTile + direction + MediaCount) % MediaCount - (_hasTrailer ? 1 : 0));
+    }
+
+    private void Media_Paint(object? sender, PaintEventArgs e)
+    {
+        if (sender is not PictureBox pic || pic.Width <= 0 || pic.Height <= 0) return;
+        var bounds = pic.ClientRectangle;
+        e.Graphics.Clear(pic.BackColor);
+        if (pic.Image is { } image) FrostyTheme.DrawStoreImage(e.Graphics, image, bounds);
+        else if (_currentGame is { } game) GeneratedCover.Draw(e.Graphics, bounds, game.Title);
+        if (pic.Tag is -1 || (pic == _mediaBox && _mediaIndex == -1))
+            DrawPlay(e.Graphics, bounds, Math.Min(bounds.Height, Px(pic == _mediaBox ? 92 : 48)));
+        if (pic.Tag is int i && i == _mediaIndex)
+        {
+            using var outline = new Pen(FrostyTheme.StoreWhite, Px(2)) { Alignment = PenAlignment.Inset };
+            e.Graphics.DrawRectangle(outline, 0, 0, bounds.Width - 1, bounds.Height - 1);
+        }
     }
 }

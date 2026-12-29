@@ -23,6 +23,9 @@ public abstract class RevenueReportForm : Form
     private Label _summary = null!;
     private bool _busy;
     private string _period = "";
+    private List<RevenueRow>? _loadedRows;
+    private protected readonly WorkspaceFilters Sources = new("biểu đồ",
+        ("", "Tất cả"), ("Game", "Game"), ("Vật phẩm", "Vật phẩm"));
 
     protected RevenueReportForm(string title, bool publisher, ExcelReportBuilder excel, PdfReportBuilder pdf)
     {
@@ -54,12 +57,13 @@ public abstract class RevenueReportForm : Form
         }
         AddField(0, "Từ ngày", _from);
         AddField(1, "Đến ngày", _to);
-        AddField(2, publisher ? "Thành tiền từ (đ)" : "Tổng đơn từ (đ)", _min);
+        AddField(2, "Giá trị từ (đ)", _min);
         AddField(3, "Đến (đ) · 0 = bỏ giới hạn", _max);
         _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
         var reset = new FrostyButton { Text = "Đặt lại", Dock = DockStyle.Fill, Margin = new Padding(3, 0, 3, 2) };
         reset.Click += async (_, _) =>
         {
+            Sources.SelectFilter("");
             _from.Value = DateTime.Today.AddMonths(-1);
             _to.Value = DateTime.Today;
             _min.Value = _max.Value = 0;
@@ -81,7 +85,13 @@ public abstract class RevenueReportForm : Form
         {
             _grid.Columns.Add(new DataGridViewTextBoxColumn
             {
-                HeaderText = col.Caption, DataPropertyName = col.Property, FillWeight = col.Weight,
+                HeaderText = col.Property switch
+                {
+                    nameof(RevenueRow.GameTitle) => "Game / Vật phẩm",
+                    nameof(RevenueRow.OrderCode) => "Mã giao dịch",
+                    nameof(RevenueRow.Quantity) => "SL",
+                    _ => col.Caption
+                }, DataPropertyName = col.Property, FillWeight = col.Weight,
                 SortMode = DataGridViewColumnSortMode.Automatic,
                 DefaultCellStyle = new DataGridViewCellStyle
                 {
@@ -107,6 +117,10 @@ public abstract class RevenueReportForm : Form
         _actions.Controls.Add(_progress, _actions.ColumnCount - 1, 0);
         Controls.AddRange([_grid, _actions, HeaderHost, _fields]);
         FrostyTheme.ApplyAll(this);
+        Sources.Visible = false;
+        Sources.FilterChanged += ApplySource;
+        Controls.Add(Sources);
+        Controls.SetChildIndex(Sources, 1);
         _filters = new RevenueFilters(this, _from, _to, () => ClearRows("Bấm Tìm kiếm để cập nhật"), _min, _max);
         EnableOutput(false);
         this.RegisterShortcut(Keys.F5, async () => await LoadDataAsync());
@@ -118,13 +132,37 @@ public abstract class RevenueReportForm : Form
             ClientSizeChanged += (_, _) => FitSummary();
             FitSummary();
             WorkspaceStyle.Grid(_grid, "");
+            _grid.CellFormatting += (_, e) =>
+            {
+                if (e.ColumnIndex < 0 || e.CellStyle == null) return;
+                var property = _grid.Columns[e.ColumnIndex].DataPropertyName;
+                if (property == nameof(RevenueRow.Kind))
+                    e.CellStyle.ForeColor = e.CellStyle.SelectionForeColor =
+                        e.Value as string == "Vật phẩm" ? FrostyTheme.Lime : FrostyTheme.Accent;
+            };
             _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
             _grid.DefaultCellStyle.Padding = new Padding(6, 8, 6, 8);
             _grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(4, 8, 4, 8);
             foreach (DataGridViewColumn column in _grid.Columns)
             {
                 if (column.DataPropertyName == nameof(RevenueRow.OrderCode))
+                {
                     column.MinimumWidth = TextRenderer.MeasureText("ORD-20001231235959-9999", _grid.Font).Width + 20;
+                    column.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+                }
+                if (column.DataPropertyName is nameof(RevenueRow.Amount) or nameof(RevenueRow.UnitPrice))
+                    column.MinimumWidth = TextRenderer.MeasureText("1.000.000.000", FrostyTheme.StoreText(DeviceDpi).Nav).Width + 16;
+                if (column.DefaultCellStyle.Alignment == DataGridViewContentAlignment.MiddleRight)
+                    column.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight;
+                if (column.DataPropertyName == nameof(RevenueRow.Amount))
+                {
+                    column.DefaultCellStyle.Font = FrostyTheme.StoreText(DeviceDpi).Nav;
+                    column.DefaultCellStyle.ForeColor = FrostyTheme.StoreWhite;
+                }
+                if (column.DataPropertyName == nameof(RevenueRow.Kind))
+                    column.MinimumWidth = FrostyTheme.StorePixels(100, DeviceDpi);
+                if (column.DataPropertyName == nameof(RevenueRow.Status))
+                    column.MinimumWidth = FrostyTheme.StorePixels(116, DeviceDpi);
                 if (column.DataPropertyName == nameof(RevenueRow.Quantity))
                     column.MinimumWidth = FrostyTheme.StorePixels(70, DeviceDpi);
                 if (column.DataPropertyName is nameof(RevenueRow.GameTitle) or nameof(RevenueRow.Username)
@@ -132,6 +170,8 @@ public abstract class RevenueReportForm : Form
                     column.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
             }
             _actions.BackColor = _fields.BackColor = FrostyTheme.PanelSoft;
+            _fields.Font = FrostyTheme.StoreText(DeviceDpi).Body;
+            _actions.Height = FrostyTheme.StorePixels(58, DeviceDpi);
             await LoadDataAsync();
         };
     }
@@ -158,9 +198,24 @@ public abstract class RevenueReportForm : Form
     private void EnableOutput(bool enabled) => _excel.Enabled = _pdf.Enabled = _preview.Enabled = enabled;
 
     protected virtual void ClearTotals() { }
+    protected virtual void UpdateTotals(IReadOnlyList<RevenueRow> rows) { }
+
+    private void ApplySource()
+    {
+        if (_loadedRows == null) return;
+        var rows = _loadedRows.Where(r => Sources.Selected == "" || r.Kind == Sources.Selected).ToList();
+        _grid.DataSource = new SortableBindingList<RevenueRow>(rows);
+        UpdateTotals(rows);
+        var unit = _publisher ? "dòng" : HeaderHost.Visible ? "giao dịch" : "đơn hàng";
+        _summary.Text = rows.Count == 0 ? "Không có giao dịch phù hợp" :
+            $"{rows.Count:N0} {unit}   ·   {rows.Sum(r => r.Amount).ToString("N0", RevenueReport.Culture)} đ";
+        EnableOutput(!_busy && rows.Count > 0);
+    }
 
     private void ClearRows(string status)
     {
+        _loadedRows = null;
+        foreach (var kind in new[] { "", "Game", "Vật phẩm" }) Sources.Count(kind, null);
         ClearTotals();
         EnableOutput(false);
         _grid.DataSource = null;
@@ -171,14 +226,14 @@ public abstract class RevenueReportForm : Form
     {
         if (_busy || IsDisposed) return;
         _busy = true;
-        _fields.Enabled = _actions.Enabled = _grid.Enabled = false;
+        Sources.Enabled = _fields.Enabled = _actions.Enabled = _grid.Enabled = false;
         try { await this.RunSafeAsync(action); }
         finally
         {
             _busy = false;
             if (!IsDisposed)
             {
-                _fields.Enabled = _actions.Enabled = _grid.Enabled = true;
+                Sources.Enabled = _fields.Enabled = _actions.Enabled = _grid.Enabled = true;
                 _progress.Visible = false;
                 EnableOutput(_grid.RowCount > 0);
             }
@@ -200,13 +255,14 @@ public abstract class RevenueReportForm : Form
             var rows = await QueryAsync(filter);
             if (IsDisposed) return;
             if (filter != _filters.Read()) { ClearTotals(); return; }
-            _grid.DataSource = new SortableBindingList<RevenueRow>(rows);
+            _loadedRows = rows;
+            Sources.Count("", rows.Count);
+            Sources.Count("Game", rows.Count(r => r.Kind == "Game"));
+            Sources.Count("Vật phẩm", rows.Count(r => r.Kind == "Vật phẩm"));
             _period = $"{_from.Value:dd/MM/yyyy} – {_to.Value:dd/MM/yyyy}";
             if (filter.MinAmount is decimal min) _period += $"   ·   Từ {min:N0} đ";
             if (filter.MaxAmount is decimal max) _period += $"   ·   Đến {max:N0} đ";
-            string unit = _publisher ? "dòng" : HeaderHost.Visible ? "giao dịch" : "đơn hàng";
-            _summary.Text = rows.Count == 0 ? "Không có giao dịch phù hợp" :
-                $"{rows.Count:N0} {unit}   ·   {rows.Sum(r => r.Amount).ToString("N0", RevenueReport.Culture)} đ";
+            ApplySource();
         }
         catch
         {
@@ -217,7 +273,7 @@ public abstract class RevenueReportForm : Form
 
     // SortableBindingList thay đổi thứ tự ngay trong danh sách khi bấm tiêu đề cột.
     private RevenueReport Snapshot() =>
-        new(Text, _period, _publisher, ((SortableBindingList<RevenueRow>)_grid.DataSource!).ToArray());
+        new(Text, Sources.Selected == "" ? _period : $"{_period}   ·   {Sources.Selected}", _publisher, ((SortableBindingList<RevenueRow>)_grid.DataSource!).ToArray());
 
     private async Task ExportAsync(IReportBuilder builder, string format, string extension)
     {

@@ -9,13 +9,9 @@ namespace Pipe_Hub.UI.Forms.Admin;
 public sealed class PackageApprovalForm : BaseCrudForm
 {
     private readonly IBuildService _builds;
-    private readonly TextBox _details = new()
-    {
-        Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, BorderStyle = BorderStyle.None,
-        ScrollBars = ScrollBars.Vertical, AccessibleName = "Thông tin trước khi duyệt"
-    };
+    private readonly ReviewDetails _details = new("Thông tin bộ cài chờ duyệt");
     private IReadOnlyList<BuildDto> _pending = [];
-    private bool _busy;
+    private bool _busy, _loading;
     private BuildDto? Selected => _grid.CurrentRow?.Tag as BuildDto;
 
     public PackageApprovalForm(IBuildService builds)
@@ -32,11 +28,7 @@ public sealed class PackageApprovalForm : BaseCrudForm
         {
             WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "bộ cài", "Tìm game, tệp, nhà phát hành",
                 "Không có bộ cài chờ duyệt.", WorkspaceStyle.AdminWidth);
-            _details.Height = FrostyTheme.StorePixels(168, DeviceDpi);
-            _details.Font = FrostyTheme.StoreText(DeviceDpi).Body;
-            _details.ForeColor = FrostyTheme.Text;
-            _details.BackColor = FrostyTheme.DetailBackdrop;
-            DarkScrollPanel.ApplyDarkScrollTheme(_details);
+            _details.Configure(_grid);
             foreach (var (name, weight) in new[] { ("Trò chơi", 23), ("Nhà phát hành", 18), ("Phiên bản", 12), ("Bộ cài", 20), ("Dung lượng", 12), ("Gửi lúc", 16) })
                 _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = name, FillWeight = weight });
             await OnRefreshClickedAsync();
@@ -45,20 +37,28 @@ public sealed class PackageApprovalForm : BaseCrudForm
 
     private void Preview()
     {
-        _btnEdit.Enabled = _btnDelete.Enabled = Selected != null && !_busy;
-        _details.Text = Selected is not { } item ? "" :
-            $"BẢN STABLE    /    {item.GameTitle}    /    {item.Version}\r\nSHA-256    {item.PackageHash}\r\n\r\n{item.PatchNotes}";
+        _btnEdit.Enabled = _btnDelete.Enabled = Selected != null && !_busy && !_loading;
+        if (Selected is not { } item) { _details.Display("", ""); return; }
+        _details.Display($"{item.GameTitle}    /    {item.Version}    /    {item.Channel}    ·    {item.Publisher ?? "Chưa rõ nhà phát hành"}",
+            PackageDisplay.Details(item));
     }
 
     protected override void OnSearchChanged(string keyword)
     {
+        var id = Selected?.Id;
+        var term = StoreSearch.Normalize(keyword);
         _grid.Rows.Clear();
-        foreach (var item in _pending.Where(b => $"{b.GameTitle} {b.Version} {b.PackageName} {b.Publisher}"
-            .Contains(keyword.Trim(), StringComparison.OrdinalIgnoreCase)))
+        foreach (var item in _pending)
         {
-            int row = _grid.Rows.Add(item.GameTitle, item.Publisher ?? "", item.Version, item.PackageName ?? "",
-                PackageDisplay.Size(item.PackageBytes ?? 0), $"{item.SubmittedAt?.ToLocalTime():dd/MM/yyyy HH:mm}");
-            _grid.Rows[row].Tag = item;
+            if (term.Length > 0 && !StoreSearch.Normalize(
+                $"{item.GameTitle} {item.Version} {item.PackageName} {item.Publisher} {item.PatchNotes} {item.PackageHash}").Contains(term))
+                continue;
+            int index = _grid.Rows.Add(item.GameTitle, item.Publisher ?? "—", item.Version, item.PackageName ?? "—",
+                item.PackageBytes is long bytes ? PackageDisplay.Size(bytes) : "Chưa rõ",
+                item.SubmittedAt is DateTime sent ? PackageDisplay.Time(sent) : "—");
+            var row = _grid.Rows[index];
+            row.Tag = item;
+            if (id == item.Id) _grid.CurrentCell = row.Cells[0];
         }
         Preview();
     }
@@ -66,17 +66,34 @@ public sealed class PackageApprovalForm : BaseCrudForm
     protected override void OnAddClicked() { }
     protected override async void OnEditClicked() => await DecideAsync(true);
     protected override async void OnDeleteClicked() => await DecideAsync(false);
-    protected override Task OnRefreshClickedAsync() => this.RunSafeAsync(async () =>
+    protected override Task OnRefreshClickedAsync() => _busy ? Task.CompletedTask : ReloadAsync();
+
+    private async Task ReloadAsync()
     {
-        _pending = await _builds.PendingPackagesAsync();
-        if (!IsDisposed) OnSearchChanged(_txtSearch.Text);
-    });
+        if (_loading || IsDisposed) return;
+        _loading = true;
+        _btnRefresh.Enabled = false;
+        Preview();
+        try
+        {
+            await this.RunSafeAsync(async () =>
+            {
+                _pending = await _builds.PendingPackagesAsync();
+                if (!IsDisposed) OnSearchChanged(_txtSearch.Text);
+            });
+        }
+        finally
+        {
+            _loading = false;
+            if (!IsDisposed) { _btnRefresh.Enabled = true; Preview(); }
+        }
+    }
 
     private async Task DecideAsync(bool accept)
     {
-        if (_busy || Selected is not { } item) return;
+        if (_busy || _loading || Selected is not { } item) return;
         string? note = null;
-        string title = $"{item.GameTitle}  •  {item.Version}  •  {item.PackageName}";
+        string title = $"{item.GameTitle}  •  {item.Version}  •  {item.PackageName}  •  {item.Publisher}";
         if (accept)
         {
             if (MessageBox.Show(this, $"Đồng ý cho phát hành {title}?\n\nHệ thống kiểm tra SHA-256, không chạy hoặc quét mã độc trong bộ cài.",
@@ -95,8 +112,13 @@ public sealed class PackageApprovalForm : BaseCrudForm
             {
                 var result = await _builds.ReviewPackageAsync(item.Id, item.UpdatedAt, accept, note);
                 if (IsDisposed) return;
-                if (!result.IsSuccess) MessageBox.Show(this, result.ErrorMessage, Text);
-                await OnRefreshClickedAsync();
+                if (result.IsSuccess)
+                {
+                    _pending = _pending.Where(b => b.Id != item.Id).ToList();
+                    OnSearchChanged(_txtSearch.Text);
+                }
+                else MessageBox.Show(this, result.ErrorMessage, Text);
+                await ReloadAsync();
             });
         }
         finally

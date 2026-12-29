@@ -36,6 +36,7 @@ public class PipeHubDbContext : DbContext
     public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
     public DbSet<SupportTicketMessage> SupportTicketMessages => Set<SupportTicketMessage>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
+    public DbSet<MarketListing> MarketListings => Set<MarketListing>();
     public DbSet<InGameItem> InGameItems => Set<InGameItem>();
     public DbSet<InGameItemSale> InGameItemSales => Set<InGameItemSale>();
 
@@ -52,6 +53,8 @@ public class PipeHubDbContext : DbContext
         // SQLite (unit test) không hỗ trợ rowversion — dùng byte[] thường
         if (Database.ProviderName?.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true)
         {
+            // Giá rao tính theo đồng nguyên. SQLite lưu decimal dạng TEXT, làm sai phép so sánh giới hạn giá.
+            modelBuilder.Entity<MarketListing>().Property(l => l.Price).HasConversion<long>();
             modelBuilder.Entity<Pipe_Hub.DAL.Entities.Wallet>()
                 .Property(w => w.RowVersion)
                 .IsConcurrencyToken(false)

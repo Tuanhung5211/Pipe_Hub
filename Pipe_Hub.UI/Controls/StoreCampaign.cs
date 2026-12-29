@@ -15,6 +15,9 @@ internal static class StorePromotion
         && (game.SaleStartAt is null || game.SaleStartAt <= now)
         && (game.SaleEndAt is null || game.SaleEndAt >= now);
 
+    internal static decimal EffectivePrice(GameDto game) =>
+        IsSaleActive(game, DateTime.UtcNow) ? game.SalePrice!.Value : game.Price;
+
     // So sánh giá gốc, không làm tròn phần trăm trước khi lọc.
     internal static bool IsDeepSale(GameDto game, DateTime now) =>
         IsSaleActive(game, now) && game.SalePrice * 100 <= game.Price * (100 - MinimumDiscount);

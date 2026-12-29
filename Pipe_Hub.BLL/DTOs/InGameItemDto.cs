@@ -9,5 +9,7 @@ public record InGameItemDto
     public string? Description { get; init; }
     public decimal Price { get; init; }
     public int OwnedQuantity { get; init; }
+    public bool RequiresGame { get; init; }
+    public int ListedQuantity { get; init; }
     public bool IsDeleted { get; init; }
 }

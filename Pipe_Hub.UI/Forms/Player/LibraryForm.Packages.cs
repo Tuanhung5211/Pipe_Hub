@@ -11,6 +11,7 @@ public partial class LibraryForm
 {
     private readonly IGamePackageService _packages;
     private PackageState? _packageState;
+    private bool _packageReadFailed;
     private CancellationTokenSource? _transfer;
     private readonly Label _packageTitle = new() { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false };
     private readonly Label _packageInfo = new() { Dock = DockStyle.Fill, AutoEllipsis = true, UseMnemonic = false };
@@ -105,10 +106,23 @@ public partial class LibraryForm
 
     private async Task LoadPackageAsync(int gameId, int version)
     {
-        var state = await _packages.GetStateAsync(gameId);
-        if (IsDisposed || version != _selectionVersion || _selected?.GameId != gameId) return;
+        if (_selected is not { } item || item.GameId != gameId) return;
+        bool Stale() => IsDisposed || Disposing || version != _selectionVersion || _selected?.GameId != gameId;
+        PackageState state;
+        try { state = await _packages.GetStateAsync(gameId); }
+        catch (Exception ex)
+        {
+            if (Stale()) return;
+            Serilog.Log.Warning(ex, "Không kiểm tra được phiên bản game {GameId}", gameId);
+            _packageState = null;
+            _packageReadFailed = true;
+            RefreshGameActions();
+            return;
+        }
+        if (Stale()) return;
+        _packageReadFailed = false;
         _packageState = state;
-        _session.Downloads.Restore(gameId, _selected.GameTitle, state);
+        _session.Downloads.Restore(gameId, item.GameTitle, state);
         RefreshGameActions();
     }
 
@@ -126,7 +140,8 @@ public partial class LibraryForm
         _manage.Enabled = !active && !busy && !_updating && state != null;
         _meter.Visible = busy || paused;
         _download.Visible = busy || package != null;
-        _download.Text = downloading ? "Tạm dừng" : busy ? "Hủy" : paused ? "Tiếp tục" :
+        if (_transfer == null || downloading) _download.Enabled = !downloading || job?.CanPause == true;
+        _download.Text = downloading ? (job!.CanPause ? "Tạm dừng" : job.Status) : busy ? "Hủy" : paused ? "Tiếp tục" :
             failed ? "Thử lại" : state?.Downloaded == true ? "Tải lại" : "Tải về";
         bool showFolder = !busy && (local != null || state?.Downloaded == true);
         bool showInstall = !busy && package != null && local != null;
@@ -140,6 +155,13 @@ public partial class LibraryForm
             bar.ColumnStyles[2].Width = showInstall ? Px(132) : 0;
         }
         _btnPlay.Enabled = !busy && !_updating && (active || state != null);
+        if (_packageReadFailed && !busy)
+        {
+            _btnPlay.Text = active ? "■  DỪNG" : "LỖI";
+            _packageTitle.Text = "Không kiểm tra được phiên bản";
+            _packageInfo.Text = "Chọn lại game hoặc nhấn F5 để thử lại.";
+            return;
+        }
         _btnPlay.Text = active ? "■  DỪNG" : busy || state == null ? "…" :
             package != null && !state.Current ? local == null ? "CÀI ĐẶT" : "CẬP NHẬT" : "▶  CHƠI";
         _packageTitle.Text = downloading || (!busy && (paused || failed)) ? $"{job!.Status}    {job.Percent}%    •    {job.Package.Version}" :
@@ -177,7 +199,7 @@ public partial class LibraryForm
         using var cts = new CancellationTokenSource();
         _transfer = cts;
         var token = cts.Token;
-        bool Valid() => !IsDisposed && _selectionVersion == version && _transfer == cts;
+        bool Valid() => !IsDisposed && _selectionVersion == version && _transfer == cts && !token.IsCancellationRequested;
         IProgress<int> Stage(string title)
         {
             _operation = title;

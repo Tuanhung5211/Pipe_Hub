@@ -44,8 +44,7 @@ public class AchievementForm : BaseCrudForm
         };
 
         // Chèn "Game:" + ComboBox chọn game lên đầu ToolStrip.
-        _toolStrip.Items.Insert(0, new ToolStripLabel("Game:"));
-        _toolStrip.Items.Insert(1, _cboGames);
+        _toolStrip.InsertBefore(_btnAdd, new ToolStripLabel("Game:"), _cboGames);
 
         Load += async (s, e) => await LoadGamesAsync();
     }

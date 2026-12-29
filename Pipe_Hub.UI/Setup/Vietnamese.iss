@@ -23,7 +23,11 @@ ButtonBrowse=&Chọn...
 ButtonWizardBrowse=&Chọn...
 ButtonNewFolder=&Thư mục mới
 WelcomeLabel1=Cài đặt [name]
+#ifdef Online
+WelcomeLabel2=Pipe Hub đã kèm .NET 10. Nếu máy thiếu Visual C++ x64, SQL Server Express LocalDB hoặc WebView2, bộ cài sẽ tải thành phần cần thiết từ Microsoft. Hãy giữ kết nối Internet và cho phép cài đặt nếu Windows yêu cầu.%n%nBản demo dùng dữ liệu riêng. Khi thử VietQR, chỉ bấm nút giả lập. Không chuyển tiền thật.
+#else
 WelcomeLabel2=Khám phá cửa hàng, phát hành và cài đặt trò chơi trên Windows.%n%nBộ cài đã bao gồm .NET 10, SQL Server Express LocalDB, WebView2 và Visual C++ x64. Nếu thiếu thành phần nào, Windows có thể yêu cầu quyền quản trị.%n%nBản demo dùng dữ liệu riêng. Khi thử VietQR, chỉ bấm nút giả lập. Không chuyển tiền thật.
+#endif
 ClickNext=Chọn Tiếp tục để bắt đầu.
 WizardLicense=Điều khoản Microsoft SQL Server Express LocalDB
 LicenseLabel=Máy này cần cài LocalDB để lưu dữ liệu của Pipe Hub.

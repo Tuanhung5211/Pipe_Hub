@@ -1,5 +1,6 @@
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Forms.Base;
 using Pipe_Hub.UI.Helpers;
 
@@ -13,12 +14,9 @@ public class ApprovalForm : BaseCrudForm
 {
     private readonly IGameService _gameService;
 
-    private readonly TextBox _preview = new()
-    {
-        Dock = DockStyle.Bottom, ReadOnly = true, Multiline = true, BorderStyle = BorderStyle.None,
-        AccessibleName = "Thông tin game chờ duyệt", ScrollBars = ScrollBars.Vertical
-    };
+    private readonly ReviewDetails _preview = new("Thông tin game chờ duyệt");
     private List<GameDto> _pendingGames = new();
+    private bool _busy;
 
     public ApprovalForm(IGameService gameService)
     {
@@ -32,133 +30,120 @@ public class ApprovalForm : BaseCrudForm
         Controls.Add(_preview);
         Controls.SetChildIndex(_preview, 1);
         _grid.SelectionChanged += (_, _) => Preview();
-        Load += (_, _) =>
+        Load += async (_, _) =>
         {
-            _preview.Height = FrostyTheme.StorePixels(144, DeviceDpi);
-            _preview.Font = FrostyTheme.StoreText(DeviceDpi).Body;
-            _preview.BackColor = FrostyTheme.PanelSoft;
-            _preview.ForeColor = FrostyTheme.Text;
-            Pipe_Hub.UI.Controls.DarkScrollPanel.ApplyDarkScrollTheme(_preview);
+            WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "game", "Tìm game, hãng hoặc thể loại",
+                "Không có game chờ duyệt phù hợp", WorkspaceStyle.AdminWidth);
+            _preview.Configure(_grid);
+            await OnRefreshClickedAsync();
         };
-        Load += (_, _) => WorkspaceStyle.Table(this, Text, _toolStrip, _grid,
-            "game", "Tìm game hoặc nhà phát hành", "Không có game chờ duyệt phù hợp", WorkspaceStyle.AdminWidth);
-        Load += async (s, e) => await OnRefreshClickedAsync();
     }
 
     private void Preview()
     {
         var game = GetSelectedGame();
-        _btnEdit.Enabled = _btnDelete.Enabled = _preview.Visible = game != null;
-        if (game == null) return;
-        var stock = game.Price == 0 ? "Miễn phí" : $"{game.AvailableKeys:N0} mã key tuỳ chọn";
-        var sale = game.SalePrice is decimal price ? $"   ·   Giá ưu đãi {price:N0} đ" : "";
-        var genres = game.GenreNames.Count > 0 ? $"   ·   {game.GenresText}" : "";
-        var description = string.IsNullOrWhiteSpace(game.Description) ? "Chưa có mô tả." : game.Description;
-        _preview.Text = $"{game.Title}   ·   {game.PublisherName}   ·   {stock}{sale}{genres}\r\n\r\n{description}";
+        _btnEdit.Enabled = _btnDelete.Enabled = !_busy && game != null;
+        if (game == null) { _preview.Display("", ""); return; }
+        string Date(DateTime? value) => value.HasValue ? PackageDisplay.Time(value.Value) : "chưa đặt";
+        var info = new List<string>
+        {
+            $"Thể loại   ·   {(game.GenreNames.Count > 0 ? game.GenresText : "Chưa cập nhật")}"
+        };
+        if (game.Price > 0)
+            info.Add($"Mã kích hoạt tùy chọn   ·   {game.AvailableKeys?.ToString("N0") ?? "Chưa rõ"}");
+        if (game.SalePrice is decimal sale)
+            info.Add($"Ưu đãi   ·   {FrostyTheme.FormatPrice(sale)}    ·    Từ {Date(game.SaleStartAt)} đến {Date(game.SaleEndAt)}");
+        if (!string.IsNullOrWhiteSpace(game.Platform)) info.Add($"Nền tảng   ·   {game.Platform}");
+        if (!string.IsNullOrWhiteSpace(game.ReleaseDate)) info.Add($"Ngày ra mắt   ·   {game.ReleaseDate}");
+        info.Add(string.IsNullOrWhiteSpace(game.Description) ? "Chưa có mô tả." : game.Description);
+        _preview.Display($"{game.Title}    ·    {Publisher(game)}    ·    {FrostyTheme.FormatPrice(game.Price)}",
+            string.Join(Environment.NewLine, info));
     }
+
+    private static string Publisher(GameDto game) =>
+        string.IsNullOrWhiteSpace(game.PublisherName) ? $"Nhà phát hành #{game.PublisherId}" : game.PublisherName;
 
     protected override void OnAddClicked()
     {
         // Admin không tạo game ở màn duyệt.
     }
 
-    protected override async void OnEditClicked()
+    protected override async void OnEditClicked() => await DecideAsync(true);
+    protected override async void OnDeleteClicked() => await DecideAsync(false);
+
+    private async Task DecideAsync(bool approve)
     {
-        var selected = GetSelectedGame();
-        if (selected is null)
+        if (_busy || GetSelectedGame() is not { } selected) return;
+        string title = $"{selected.Title}   ·   {Publisher(selected)}";
+        string? reason = null;
+        if (approve)
         {
-            MessageBox.Show("Vui lòng chọn 1 game để duyệt.", "Thông báo",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            if (MessageBox.Show(this, $"Duyệt game {title}?", "Xác nhận duyệt", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        }
+        else
+        {
+            reason = Shared.DecisionDialog.Rejection(this, "Từ chối game", title, "nhà phát hành");
+            if (reason == null) return;
         }
 
-        var confirm = MessageBox.Show(
-            $"Duyệt game '{selected.Title}'?",
-            "Xác nhận duyệt",
-            MessageBoxButtons.YesNo,
-            MessageBoxIcon.Question);
-        if (confirm != DialogResult.Yes) return;
-
-        await this.RunSafeAsync(async () =>
+        await RunAsync(async () =>
         {
-            var result = await _gameService.ApproveAsync(selected.Id);
-
-            if (!result.IsSuccess)
-            {
-                MessageBox.Show(result.ErrorMessage ?? "Duyệt game thất bại.", "Thông báo",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            MessageBox.Show($"Đã duyệt game '{selected.Title}'.", "Thành công",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-            await OnRefreshClickedAsync();
-        });
-    }
-
-    protected override async void OnDeleteClicked()
-    {
-        var selected = GetSelectedGame();
-        if (selected is null)
-        {
-            MessageBox.Show("Vui lòng chọn 1 game để từ chối.", "Thông báo",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
-        var reason = Shared.DecisionDialog.Rejection(this, "Từ chối game", selected.Title, "nhà phát hành");
-        if (reason == null) return;
-
-        await this.RunSafeAsync(async () =>
-        {
-            var result = await _gameService.RejectAsync(selected.Id, reason);
-
-            if (!result.IsSuccess)
-            {
-                MessageBox.Show(result.ErrorMessage ?? "Từ chối game thất bại.", "Thông báo",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            MessageBox.Show($"Đã từ chối game '{selected.Title}'.", "Thông báo",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-            await OnRefreshClickedAsync();
-        });
-    }
-
-    protected override async Task OnRefreshClickedAsync()
-    {
-        await this.RunSafeAsync(async () =>
-        {
-            var games = await _gameService.GetPendingAsync();
+            var result = approve ? await _gameService.ApproveAsync(selected.Id)
+                : await _gameService.RejectAsync(selected.Id, reason!);
             if (IsDisposed) return;
-            _pendingGames = games.ToList();
-            OnSearchChanged(_txtSearch.Text.Trim());
+            if (result.IsSuccess)
+            {
+                _pendingGames.RemoveAll(g => g.Id == selected.Id);
+                OnSearchChanged(_txtSearch.Text);
+                MessageBox.Show(this, approve ? $"Đã duyệt {title}." : $"Đã từ chối {title}.", Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else MessageBox.Show(this, result.ErrorMessage ?? "Không thể xử lý game.", Text,
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            await ReloadAsync();
         });
+    }
+
+    protected override Task OnRefreshClickedAsync() => RunAsync(ReloadAsync);
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy || IsDisposed) return;
+        _busy = true;
+        _toolStrip.Enabled = _grid.Enabled = false;
+        try { await this.RunSafeAsync(action); }
+        finally
+        {
+            _busy = false;
+            if (!IsDisposed)
+            {
+                _toolStrip.Enabled = _grid.Enabled = true;
+                Preview();
+            }
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        var games = await _gameService.GetPendingAsync();
+        if (IsDisposed) return;
+        _pendingGames = games.ToList();
+        OnSearchChanged(_txtSearch.Text);
     }
 
     protected override void OnSearchChanged(string keyword)
     {
-        if (string.IsNullOrWhiteSpace(keyword))
-        {
-            BindToGrid(_pendingGames);
-            SetCountLabel(_pendingGames.Count);
-            return;
-        }
-
-        var filtered = _pendingGames.Where(g =>
-            g.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-            g.PublisherName.Contains(keyword, StringComparison.OrdinalIgnoreCase)
-        ).ToList();
-
+        var term = StoreSearch.Normalize(keyword);
+        var filtered = _pendingGames.Where(g => term.Length == 0 ||
+            StoreSearch.Normalize($"{g.Title} {Publisher(g)} {g.GenresText} {g.Platform}").Contains(term)).ToList();
         BindToGrid(filtered);
         SetCountLabel(filtered.Count);
     }
 
     private void BindToGrid(List<GameDto> games)
     {
+        var selectedId = GetSelectedGame()?.Id;
         _grid.DataSource = null;
         _grid.Columns.Clear();
         _grid.AutoGenerateColumns = false;
@@ -186,12 +171,14 @@ public class ApprovalForm : BaseCrudForm
 
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Giá",
+            HeaderText = "Giá (đ)",
+            HeaderCell = { Style = { Alignment = DataGridViewContentAlignment.MiddleRight } },
             DataPropertyName = "Price",
             FillWeight = 15,
             DefaultCellStyle = new DataGridViewCellStyle
             {
-                Format = "N0",
+                Format = "#,##0;(#,##0);'Miễn phí'",
+                FormatProvider = System.Globalization.CultureInfo.GetCultureInfo("vi-VN"),
                 Alignment = DataGridViewContentAlignment.MiddleRight
             }
         });
@@ -203,16 +190,17 @@ public class ApprovalForm : BaseCrudForm
         });
         _grid.Columns.Add(new DataGridViewTextBoxColumn
         {
-            HeaderText = "Gửi duyệt",
-            DataPropertyName = "CreatedAt",
+            HeaderText = "Cập nhật lúc",
+            DataPropertyName = "UpdatedAt",
             FillWeight = 20,
             DefaultCellStyle = new DataGridViewCellStyle { Format = "dd/MM/yyyy HH:mm" }
         });
 
         foreach (var game in games)
         {
-            _grid.Rows.Add(game.Id, game.Title, game.PublisherName, game.Price,
-                game.Price == 0 ? "Miễn phí" : game.AvailableKeys?.ToString("N0") ?? "—", (game.UpdatedAt ?? game.CreatedAt).ToLocalTime());
+            var index = _grid.Rows.Add(game.Id, game.Title, Publisher(game), game.Price,
+                game.Price == 0 ? "—" : game.AvailableKeys?.ToString("N0") ?? "—", (game.UpdatedAt ?? game.CreatedAt).ToLocalTime());
+            if (selectedId == game.Id) _grid.CurrentCell = _grid.Rows[index].Cells[1];
         }
         Preview();
     }

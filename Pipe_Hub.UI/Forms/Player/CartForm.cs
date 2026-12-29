@@ -9,7 +9,7 @@ using Pipe_Hub.UI.Helpers;
 namespace Pipe_Hub.UI.Forms.Player;
 
 /// <summary>Giỏ hàng và tổng ước tính. Giá và quyền mua được kiểm tra lại khi xác nhận đơn.</summary>
-public class CartForm : Form
+public partial class CartForm : Form
 {
     private readonly ICartService _cartService;
     private readonly IGameService _games;
@@ -285,121 +285,6 @@ public class CartForm : Form
         _suggestions.Visible = picks.Count > 0;
         _suggestions.BringToFront();
         Fit();
-    }
-
-    public async Task<bool> AddGameAsync(GameDto game)
-    {
-        if (game.HasPendingOrder)
-        {
-            MessageBox.Show("Game đã có trong đơn chờ thanh toán.",
-                "Giỏ hàng", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return false;
-        }
-        var result = await _cartService.AddAsync(game.Id);
-        if (result.IsSuccess) return true;
-        MessageBox.Show(result.ErrorMessage ?? "Không thể thêm game vào giỏ.", "Giỏ hàng",
-            MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        return false;
-    }
-
-    private async Task RemoveAsync(int id, bool save)
-    {
-        if (save)
-        {
-            var wishlist = _services.GetRequiredService<IWishlistService>();
-            if (!await wishlist.IsInWishlistAsync(id))
-            {
-                var added = await wishlist.AddAsync(id);
-                if (!added.IsSuccess) throw new AppException(added.ErrorMessage ?? "Không thể lưu game vào Yêu thích.");
-            }
-        }
-        var result = await _cartService.RemoveAsync(id);
-        if (IsDisposed) return;
-        await ReloadAsync();
-        if (!result.IsSuccess) throw new AppException(result.ErrorMessage ?? "Không thể xóa game khỏi giỏ.");
-    }
-
-    private async Task ClearCartAsync()
-    {
-        if (_items.Count == 0 || MessageBox.Show(this, $"Xóa tất cả {_items.Count} game khỏi giỏ hàng?",
-                "Xác nhận xóa", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-        try
-        {
-            foreach (var item in _items)
-            {
-                var result = await _cartService.RemoveAsync(item.GameId);
-                if (!result.IsSuccess) throw new AppException(result.ErrorMessage ?? "Không thể xóa game khỏi giỏ.");
-            }
-        }
-        finally { if (!IsDisposed) await ReloadAsync(); }
-    }
-
-    private async Task CheckoutAsync()
-    {
-        var previous = _items.ToArray();
-        await ReloadAsync();
-        if (IsDisposed || _items.Count == 0 || _issues.Count > 0) return;
-        if (!_items.SequenceEqual(previous))
-        {
-            _notice.Text = "Giỏ hàng hoặc giá bán đã thay đổi. Vui lòng kiểm tra lại trước khi thanh toán.";
-            _notice.Visible = true;
-            Fit();
-            return;
-        }
-
-        using var checkout = ActivatorUtilities.CreateInstance<CheckoutForm>(_services, _items.ToList());
-        bool completed = checkout.ShowDialog(this) == DialogResult.OK;
-        if (IsDisposed) return;
-        if (completed && Shell is { } main)
-        {
-            await main.LoadWalletBalanceAsync();
-            if (IsDisposed) return;
-            if (checkout.Receipt?.IsCompleted == true) main.OpenLibraryPage(previous[0].GameId);
-            else main.OpenOrderHistoryPage();
-            return;
-        }
-        await ReloadAsync();
-        if (completed && !IsDisposed) await LoadSuggestionsAsync();
-    }
-
-    private void OpenDetail(int id)
-    {
-        if (_busy || (_items.Any(i => i.GameId == id) && !_details.ContainsKey(id))) return;
-        if (Shell is { } main) { main.OpenGameDetailPage(id); return; }
-        using var detail = ActivatorUtilities.CreateInstance<GameDetailForm>(_services, id);
-        detail.ShowDialog(this);
-        if (!IsDisposed) _ = RunAsync(ReloadAsync);
-    }
-
-    private void Store()
-    {
-        if (Shell is { } main) main.OpenStorefrontPage();
-        else Close();
-    }
-
-    private void OpenWallet()
-    {
-        if (Shell is { } main) { main.OpenWalletPage(); return; }
-        using var wallet = ActivatorUtilities.CreateInstance<WalletForm>(_services);
-        wallet.ShowDialog(this);
-        if (!IsDisposed) _ = RunAsync(ReloadAsync);
-    }
-
-    private void OpenOrders()
-    {
-        if (Shell is { } main) { main.OpenOrderHistoryPage(); return; }
-        using var orders = ActivatorUtilities.CreateInstance<OrderHistoryForm>(_services);
-        orders.ShowDialog(this);
-        if (!IsDisposed) _ = RunAsync(ReloadAsync);
-    }
-
-    private void OpenWishlist()
-    {
-        if (Shell is { } main) { main.OpenWishlistPage(); return; }
-        using var wishlist = ActivatorUtilities.CreateInstance<WishlistForm>(_services);
-        wishlist.ShowDialog(this);
-        if (!IsDisposed) _ = RunAsync(ReloadAsync);
     }
 
     protected override void Dispose(bool disposing)

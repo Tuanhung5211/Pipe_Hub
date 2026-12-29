@@ -155,19 +155,26 @@ public class InGameItemService : IInGameItemService
             && db.OrderItems.Any(o => o.GameId == i.GameId && o.Order.UserId == userId
                 && o.Order.Status == OrderStatus.Completed && o.Order.User.IsActive && o.Order.User.DeletedAt == null));
 
-    public async Task<IReadOnlyList<InGameItemDto>> GetStoreItemsAsync(int gameId)
-    {
-        var uid = BuyerId();
-        await using var db = await _factory.CreateDbContextAsync();
-        return await Store(db, uid).AsNoTracking().Where(i => i.GameId == gameId
-                && (!i.IsDeleted || i.Sales.Any(s => s.BuyerUserId == uid)))
-            .OrderBy(i => i.IsDeleted).ThenBy(i => i.Name)
+    // Kho thực tế = mua trực tiếp + mua trên chợ − đã bán. Tin mở chỉ giữ chỗ.
+    internal static IQueryable<InGameItemDto> Inventory(PipeHubDbContext db, int uid) =>
+        Store(db, uid).AsNoTracking()
             .Select(i => new InGameItemDto
             {
                 Id = i.Id, GameId = i.GameId, GameTitle = i.Game.Title, Name = i.Name,
                 Description = i.Description, Price = i.Price, IsDeleted = i.IsDeleted,
                 OwnedQuantity = i.Sales.Where(s => s.BuyerUserId == uid).Sum(s => s.Quantity)
-            }).ToListAsync();
+                    + db.MarketListings.Count(l => l.ItemId == i.Id && l.BuyerId == uid)
+                    - db.MarketListings.Count(l => l.ItemId == i.Id && l.SellerId == uid && l.BuyerId != null),
+                ListedQuantity = db.MarketListings.Count(l => l.ItemId == i.Id && l.SellerId == uid && l.ClosedAt == null)
+            })
+            .Where(i => !i.IsDeleted || i.OwnedQuantity > 0);
+
+    public async Task<IReadOnlyList<InGameItemDto>> GetStoreItemsAsync(int gameId)
+    {
+        var uid = BuyerId();
+        await using var db = await _factory.CreateDbContextAsync();
+        return await Inventory(db, uid).Where(i => i.GameId == gameId)
+            .OrderBy(i => i.IsDeleted).ThenBy(i => i.Name).ToListAsync();
     }
 
     public async Task<Result> PurchaseAsync(int itemId, decimal expectedPrice)

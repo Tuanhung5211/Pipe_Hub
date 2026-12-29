@@ -1,5 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Visual Studio hiển thị các phần .Layout.cs, .Actions.cs... dưới tệp chính. -->
+  <ItemGroup>
+    <Compile Update="Forms\**\*.cs;Controls\*.cs;Helpers\*.cs">
+      <DependentUpon Condition="$([System.String]::Copy('%(Filename)').Contains('.'))">$([System.IO.Path]::GetFileNameWithoutExtension('%(Filename)')).cs</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Pipe_Hub.BLL\Pipe_Hub.BLL.csproj" />
   </ItemGroup>

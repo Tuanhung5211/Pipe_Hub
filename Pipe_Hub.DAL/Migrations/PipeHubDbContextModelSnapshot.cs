@@ -601,6 +601,53 @@ namespace Pipe_Hub.DAL.Migrations
                     b.ToTable("LogEntries", (string)null);
                 });
 
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.MarketListing", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BuyerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("SellerId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerId", "ItemId");
+
+                    b.HasIndex("ItemId", "ClosedAt", "Price");
+
+                    b.HasIndex("SellerId", "ItemId", "ClosedAt");
+
+                    b.ToTable("MarketListings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MarketListings_Buyer", "BuyerId IS NULL OR (BuyerId <> SellerId AND ClosedAt IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_MarketListings_Price", "Price > 0 AND Price <= 1000000000");
+                        });
+                });
+
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.Order", b =>
                 {
                     b.Property<int>("Id")
@@ -1490,6 +1537,32 @@ namespace Pipe_Hub.DAL.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Pipe_Hub.DAL.Entities.MarketListing", b =>
+                {
+                    b.HasOne("Pipe_Hub.DAL.Entities.User", "Buyer")
+                        .WithMany()
+                        .HasForeignKey("BuyerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Pipe_Hub.DAL.Entities.InGameItem", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Pipe_Hub.DAL.Entities.User", "Seller")
+                        .WithMany()
+                        .HasForeignKey("SellerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Buyer");
+
+                    b.Navigation("Item");
+
+                    b.Navigation("Seller");
                 });
 
             modelBuilder.Entity("Pipe_Hub.DAL.Entities.Order", b =>

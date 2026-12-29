@@ -138,7 +138,7 @@ public partial class GameDetailForm
             _previewTimer.Stop();
             if (_hovered is not { } game || !StillOnCard()) { StopPreview(); return; }
             _hint.Dismiss();
-            _previewShots = ParseStringArray(game.ScreenshotsJson)
+            _previewShots = GameMetadata.ReadStrings(game.ScreenshotsJson)
                 .Select(SteamGameCard.ResolveImagePath).OfType<string>().Distinct().Take(5).ToArray();
             _previewInfo.ShowCard(game, _hoverBounds, _scroller.RectangleToScreen(_scroller.ClientRectangle),
                 _wishedIds.Contains(game.Id), _cache);

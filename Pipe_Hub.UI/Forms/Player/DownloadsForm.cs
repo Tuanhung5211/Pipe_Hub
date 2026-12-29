@@ -1,3 +1,4 @@
+using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Forms.Main;
@@ -26,6 +27,10 @@ internal sealed class DownloadsForm : Form
     private readonly ImageCache _images = new(8);
     private readonly PictureBox _cover = new() { Dock = DockStyle.Left, Visible = false };
     private readonly Dictionary<int, string?> _paths = [];
+    private readonly Dictionary<DownloadJob, DataGridViewRow> _rows = [];
+    private readonly HashSet<DownloadJob> _completed = [];
+    private int _unreadable;
+    private bool _scanning;
     private Label _count = null!;
     private DownloadJob? Selected => _grid.CurrentRow?.Tag as DownloadJob;
 
@@ -43,20 +48,8 @@ internal sealed class DownloadsForm : Form
             BuildLayout();
             _queue.Changed += Changed;
             SyncRows();
-            await this.RunSafeAsync(async () =>
-            {
-                var games = await _library.GetMyLibraryAsync();
-                foreach (var game in games)
-                {
-                    if (IsDisposed) return;
-                    _paths[game.GameId] = game.CoverImagePath;
-                    if (Selected?.GameId == game.GameId) Details();
-                    if (_queue.Find(game.GameId)?.Busy == true) continue;
-                    var state = await _packages.GetStateAsync(game.GameId);
-                    if (IsDisposed) return;
-                    _queue.Restore(game.GameId, game.GameTitle, state);
-                }
-            });
+            this.RegisterShortcut(Keys.F5, async () => await RefreshDownloadsAsync());
+            await RefreshDownloadsAsync();
         };
         Disposed += (_, _) =>
         {
@@ -64,6 +57,48 @@ internal sealed class DownloadsForm : Form
             _images.Dispose();
             _cover.Image?.Dispose();
         };
+    }
+
+    private async Task RefreshDownloadsAsync()
+    {
+        if (_scanning || IsDisposed) return;
+        _scanning = true;
+        try
+        {
+            await this.RunSafeAsync(async () =>
+            {
+                var games = await _library.GetMyLibraryAsync();
+                if (IsDisposed) return;
+                _unreadable = 0;
+                _paths.Clear();
+                foreach (var game in games) _paths[game.GameId] = game.CoverImagePath;
+                Details();
+                foreach (var game in games)
+                {
+                    var before = _queue.Find(game.GameId);
+                    if (before?.Busy == true) continue;
+                    var attempt = before?.Completion;
+                    PackageState state;
+                    try { state = await _packages.GetStateAsync(game.GameId); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        if (IsDisposed) return;
+                        Serilog.Log.Warning(ex, "Không đọc được bộ cài game {GameId}", game.GameId);
+                        _unreadable++;
+                        continue;
+                    }
+                    if (IsDisposed) return;
+                    // Không khôi phục dữ liệu cũ nếu người dùng vừa hủy hoặc tải lại.
+                    if (before != _queue.Find(game.GameId) || before?.Completion != attempt) continue;
+                    _queue.Restore(game.GameId, game.GameTitle, state);
+                }
+            });
+        }
+        finally
+        {
+            _scanning = false;
+            if (!IsDisposed) Details();
+        }
     }
 
     private void BuildLayout()
@@ -132,40 +167,62 @@ internal sealed class DownloadsForm : Form
                 TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
             e.Handled = true;
         };
-        _grid.SelectionChanged += (_, _) => Details();
+        _grid.CurrentCellChanged += (_, _) => Details();
     }
 
     private void Changed(DownloadJob job)
     {
         if (IsDisposed || Disposing) return;
-        var index = _grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Tag == job)?.Index;
-        if (_grid.Rows.Count != _queue.Jobs.Count || index == null || _queue.Jobs[index.Value] != job) SyncRows();
+        if (!_rows.TryGetValue(job, out var row) && _queue.Jobs.Count == _rows.Count + 1 && _queue.Jobs[^1] == job)
+        {
+            AddRow(job);
+        }
+        else if (row == null || _queue.Jobs.Count != _rows.Count || _queue.Jobs[row.Index] != job)
+        {
+            // Hủy hoặc xếp lại thứ tự hàng đợi.
+            SyncRows();
+            return;
+        }
         else
         {
-            _grid.Rows[index.Value].Cells[4].Value = job.Status;
-            _grid.InvalidateRow(index.Value);
-            Details();
+            if (job.Phase == DownloadPhase.Complete) _completed.Add(job);
+            else _completed.Remove(job);
+            if (!Equals(row.Cells[4].Value, job.Status)) row.Cells[4].Value = job.Status;
+            _grid.InvalidateCell(row.Cells[3]);
         }
+        Details();
     }
 
     private void SyncRows()
     {
-        var selected = Selected;
+        int? selectedId = Selected?.GameId;
+        _rows.Clear();
+        _completed.Clear();
         _grid.Rows.Clear();
         foreach (var job in _queue.Jobs)
         {
-            int index = _grid.Rows.Add(job.Title, job.Package.Version, PackageDisplay.Size(job.Package.Bytes), "", job.Status);
-            _grid.Rows[index].Tag = job;
-            if (selected == job) _grid.CurrentCell = _grid.Rows[index].Cells[0];
+            AddRow(job);
+            if (selectedId == job.GameId) _grid.CurrentCell = _rows[job].Cells[0];
         }
         Details();
+    }
+
+    private void AddRow(DownloadJob job)
+    {
+        int index = _grid.Rows.Add(job.Title, job.Package.Version, PackageDisplay.Size(job.Package.Bytes), "", job.Status);
+        var row = _grid.Rows[index];
+        row.Tag = job;
+        _rows.Add(job, row);
+        if (job.Phase == DownloadPhase.Complete) _completed.Add(job);
+        if (_grid.CurrentCell == null) _grid.CurrentCell = row.Cells[0];
     }
 
     private void Details()
     {
         if (IsDisposed || Disposing) return;
         var job = Selected;
-        _count.Text = $"{_queue.Jobs.Count(j => j.Phase == DownloadPhase.Complete)}/{_queue.Jobs.Count} đã tải xong";
+        _count.Text = $"{_completed.Count}/{_queue.Jobs.Count} đã tải xong" +
+            (_unreadable > 0 ? $"   •   {_unreadable} game chưa kiểm tra được (F5 để thử lại)" : "");
         string? path = job != null ? _paths.GetValueOrDefault(job.GameId) : null;
         if (!Equals(_cover.Tag, path))
         {
@@ -180,8 +237,9 @@ internal sealed class DownloadsForm : Form
             job.Error ?? $"{job.Status}   •   {job.Percent}%   •   {(job.Rate.Length > 0 ? job.Rate : job.Package.FileName)}" +
             (job.Phase == DownloadPhase.Complete && job.Updated == null ? "   •   Mở Thư viện để cài đặt hoặc cập nhật." : "");
         _toggle.Visible = job != null && job.Phase != DownloadPhase.Complete;
-        _toggle.Enabled = job?.Phase != DownloadPhase.Pausing;
-        _toggle.Text = job?.Busy == true ? "Tạm dừng" : job?.Phase == DownloadPhase.Failed ? "Thử lại" : "Tiếp tục";
+        _toggle.Enabled = job != null && (!job.Busy || job.CanPause);
+        _toggle.Text = job?.Busy == true ? (job.CanPause ? "Tạm dừng" : job.Status) :
+            job?.Phase == DownloadPhase.Failed ? "Thử lại" : "Tiếp tục";
         _remove.Visible = job?.Phase is DownloadPhase.Paused or DownloadPhase.Failed;
     }
 }

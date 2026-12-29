@@ -49,6 +49,7 @@ public class ReportForm : RevenueReportForm
 
     private void BuildHeader()
     {
+        Sources.Visible = true;
         HeaderHost.Visible = true;
         HeaderHost.Height = Px(300);
         HeaderHost.Padding = new Padding(8, 6, 8, 6);
@@ -56,7 +57,7 @@ public class ReportForm : RevenueReportForm
 
         var kpis = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, Height = Px(82), ColumnCount = 4, RowCount = 1,
+            Dock = DockStyle.Top, Height = Px(76), ColumnCount = 4, RowCount = 1,
             Padding = new Padding(0, 0, 0, 6), BackColor = FrostyTheme.Panel
         };
         for (var i = 0; i < 4; i++) kpis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
@@ -92,10 +93,17 @@ public class ReportForm : RevenueReportForm
         HeaderHost.Controls.AddRange([charts, kpis]);
         void FitHeader()
         {
-            var height = Math.Clamp(ClientSize.Height - Px(398), Px(82), Px(320));
-            charts.Visible = height >= Px(220);
-            HeaderHost.Height = height >= Px(220) ? height : kpis.Height + HeaderHost.Padding.Vertical;
+            // Trên cửa sổ thấp, đổi giữa thẻ số liệu và biểu đồ để giữ chỗ cho trục và bảng.
+            var compact = ClientSize.Height < Px(720);
+            var expanded = Sources.ShowChart ?? !compact;
+            kpis.Visible = !expanded || !compact;
+            charts.Visible = expanded;
+            Sources.ChartState(expanded);
+            HeaderHost.Height = expanded
+                ? compact ? Px(228) : Math.Clamp(ClientSize.Height - Px(425), Px(295), Px(316))
+                : kpis.Height + HeaderHost.Padding.Vertical;
         }
+        Sources.ChartChanged += FitHeader;
         ClientSizeChanged += (_, _) => FitHeader();
         Load += (_, _) => FitHeader();
         Load += (_, _) => BeginInvoke((Action)RecreateHeaderChartsOnce);
@@ -105,15 +113,17 @@ public class ReportForm : RevenueReportForm
     {
         var card = new Panel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(12, 8, 10, 4),
+            Dock = DockStyle.Fill, Padding = new Padding(0, 8, 8, 7),
             BackColor = FrostyTheme.PanelSoft, Margin = new Padding(4, 0, 4, 0)
         };
-        var title = new Label { Text = caption, Dock = DockStyle.Top, Height = 24,
-            ForeColor = FrostyTheme.Text, Font = FrostyTheme.HeaderFont, AutoEllipsis = true };
+        var title = new Label { Text = caption, Dock = DockStyle.Top, Height = Px(22),
+            ForeColor = FrostyTheme.Text, Font = FrostyTheme.StoreText(DeviceDpi).Nav, AutoEllipsis = true };
         var value = new Label { Text = "—", Dock = DockStyle.Fill,
             ForeColor = color, Font = FrostyTheme.StoreText(DeviceDpi).LongTitle,
             TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-        card.Controls.AddRange([value, title]);
+        var accent = new Panel { Dock = DockStyle.Left, Width = Px(3), BackColor = color, Margin = Padding.Empty };
+        card.Controls.AddRange([value, title, accent]);
+        title.Padding = value.Padding = new Padding(Px(10), 0, 0, 0);
         host.Controls.Add(card, host.Controls.Count, 0);
         return value;
     }
@@ -121,8 +131,8 @@ public class ReportForm : RevenueReportForm
     private Panel ChartPanel(string title)
     {
         var panel = new Panel { Dock = DockStyle.Fill, Margin = new Padding(4), BackColor = FrostyTheme.Panel, Padding = new Padding(8) };
-        var lbl = new Label { Text = title, Dock = DockStyle.Top, Height = 24,
-            ForeColor = FrostyTheme.Accent, Font = FrostyTheme.HeaderFont };
+        var lbl = new Label { Text = title, Dock = DockStyle.Top, Height = Px(22),
+            ForeColor = FrostyTheme.Accent, Font = FrostyTheme.StoreText(DeviceDpi).Nav, AutoEllipsis = true };
         panel.Controls.Add(lbl);
         lbl.SendToBack();
         return panel;
@@ -183,7 +193,11 @@ public class ReportForm : RevenueReportForm
         };
         var max = data.Count == 0 ? 0 : data.Max(d => d.PeakConcurrentPlayers);
         var axis = _chartCcu.YAxes?.FirstOrDefault();
-        if (axis is not null) axis.MaxLimit = Math.Max(3.5, max + 0.5);
+        if (axis is not null)
+        {
+            axis.MinStep = Math.Max(1, Math.Ceiling(max / 4.0));
+            axis.MaxLimit = Math.Max(3.5, max + 0.5);
+        }
         _kpiCcu.Text = $"{max:N0} người";
     }
 
@@ -239,13 +253,17 @@ public class ReportForm : RevenueReportForm
         if (filter.MaxAmount is decimal max && max > 0) sales = sales.Where(s => s.Subtotal <= max).ToList();
 
         if (IsDisposed) return [];
-        var games = rows.Sum(r => r.Amount);
-        var items = sales.Sum(s => s.Subtotal);
-        _kpiGame.Text = $"{games:N0} đ";
-        _kpiItem.Text = $"{items:N0} đ";
-        _kpiTotal.Text = $"{games + items:N0} đ";
         rows.AddRange(sales.Select(RevenueRow.FromInGameItemSale));
         return rows.OrderByDescending(r => r.CreatedAt).ToList();
+    }
+
+    protected override void UpdateTotals(IReadOnlyList<RevenueRow> rows)
+    {
+        var games = rows.Where(r => r.Kind == "Game").Sum(r => r.Amount);
+        var items = rows.Where(r => r.Kind == "Vật phẩm").Sum(r => r.Amount);
+        _kpiGame.Text = Sources.Selected == "Vật phẩm" ? "—" : $"{games:N0} đ";
+        _kpiItem.Text = Sources.Selected == "Game" ? "—" : $"{items:N0} đ";
+        _kpiTotal.Text = $"{games + items:N0} đ";
     }
 
     protected override async Task CompareAsync()

@@ -1,3 +1,4 @@
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.UI.Helpers;
 
 namespace Pipe_Hub.UI.Forms.Base;
@@ -9,7 +10,8 @@ namespace Pipe_Hub.UI.Forms.Base;
 /// </summary>
 public abstract class BaseCrudForm : Form
 {
-    protected ToolStrip _toolStrip = null!;
+    protected readonly ActionToolStrip _toolStrip = new();
+    private ToolStripSeparator _actionsEnd = null!;
     protected ToolStripButton _btnAdd = null!;
     protected ToolStripButton _btnEdit = null!;
     protected ToolStripButton _btnDelete = null!;
@@ -31,65 +33,12 @@ public abstract class BaseCrudForm : Form
         Text = "Quản lý dữ liệu";
         StartPosition = FormStartPosition.CenterParent;
         ClientSize = new Size(900, 600);
-        Font = new Font("Segoe UI", 9F);
+        Font = FrostyTheme.UiFont;
         MinimumSize = new Size(700, 400);
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        // ==== ToolStrip ====
-        _toolStrip = new ToolStrip
-        {
-            Dock = DockStyle.Top,
-            GripStyle = ToolStripGripStyle.Hidden,
-            Padding = new Padding(4)
-        };
-
-        _btnAdd = new ToolStripButton("Thêm")
-        {
-            DisplayStyle = ToolStripItemDisplayStyle.Text
-        };
-        _btnAdd.Click += (s, e) => OnAddClicked();
-
-        _btnEdit = new ToolStripButton("Sửa")
-        {
-            DisplayStyle = ToolStripItemDisplayStyle.Text
-        };
-        _btnEdit.Click += (s, e) => OnEditClicked();
-
-        _btnDelete = new ToolStripButton("Xóa")
-        {
-            DisplayStyle = ToolStripItemDisplayStyle.Text
-        };
-        _btnDelete.Click += (s, e) => OnDeleteClicked();
-
-        _btnRefresh = new ToolStripButton("Làm mới")
-        {
-            DisplayStyle = ToolStripItemDisplayStyle.Text
-        };
-        _btnRefresh.Click += async (s, e) => await OnRefreshClickedAsync();
-
-        _txtSearch = new ToolStripTextBox
-        {
-            Width = 200,
-            ToolTipText = "Tìm kiếm (Ctrl+F)"
-        };
-        _txtSearch.TextChanged += (s, e) =>
-        {
-            _searchDebounce.Debounce(() =>
-            {
-                if (IsDisposed) return;
-                OnSearchChanged(_txtSearch.Text);
-            });
-        };
-
-        _toolStrip.Items.Add(_btnAdd);
-        _toolStrip.Items.Add(_btnEdit);
-        _toolStrip.Items.Add(_btnDelete);
-        _toolStrip.Items.Add(new ToolStripSeparator());
-        _toolStrip.Items.Add(_btnRefresh);
-        _toolStrip.Items.Add(new ToolStripSeparator());
-        _toolStrip.Items.Add(new ToolStripLabel("Tìm:"));
-        _toolStrip.Items.Add(_txtSearch);
+        InitializeToolbar();
 
         // ==== DataGridView ====
         _grid = new DataGridView
@@ -102,7 +51,7 @@ public abstract class BaseCrudForm : Form
             MultiSelect = false,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
             RowHeadersVisible = false,
-            BackgroundColor = Color.White,
+            BackgroundColor = FrostyTheme.PanelSoft,
             BorderStyle = BorderStyle.None
         };
         _grid.CellDoubleClick += (s, e) =>
@@ -127,7 +76,6 @@ public abstract class BaseCrudForm : Form
 
         // Chỉ đổi "ngôn ngữ thị giác": giữ nguyên bố cục ToolStrip/Grid/StatusStrip và mọi handler.
         FrostyTheme.Apply(this);
-        FrostyTheme.ApplyToolStrip(_toolStrip);
         FrostyTheme.ApplyGrid(_grid);
         FrostyTheme.ApplyStatusStrip(_statusStrip);
 
@@ -135,6 +83,43 @@ public abstract class BaseCrudForm : Form
         this.RegisterShortcut(Keys.Control | Keys.F, () => _txtSearch.Focus());
         this.RegisterShortcut(Keys.F5, async () => await OnRefreshClickedAsync());
     }
+
+    private void InitializeToolbar()
+    {
+        _btnAdd = _toolStrip.AddButton("Thêm", OnAddClicked);
+        _btnEdit = _toolStrip.AddButton("Sửa", OnEditClicked);
+        _btnDelete = _toolStrip.AddButton("Xóa", OnDeleteClicked);
+        _actionsEnd = _toolStrip.AddSeparator();
+        _btnRefresh = _toolStrip.AddAsyncButton("Làm mới", OnRefreshClickedAsync);
+        _toolStrip.AddSeparator();
+
+        _txtSearch = new ToolStripTextBox
+        {
+            Width = 200,
+            ToolTipText = "Tìm kiếm (Ctrl+F)"
+        };
+        _txtSearch.TextChanged += (s, e) =>
+        {
+            _searchDebounce.Debounce(() =>
+            {
+                if (IsDisposed) return;
+                OnSearchChanged(_txtSearch.Text);
+            });
+        };
+
+        _toolStrip.Items.Add(new ToolStripLabel("Tìm:"));
+        _toolStrip.Items.Add(_txtSearch);
+        FrostyTheme.ApplyToolStrip(_toolStrip);
+    }
+
+    // Trong constructor của trang con, thêm từng nút hoặc cả nhóm trước vạch ngăn đầu tiên.
+    protected ToolStripButton AddAction(string text, Action onClick) =>
+        _toolStrip.AddButton(text, onClick, before: _actionsEnd);
+
+    protected ToolStripButton AddAsyncAction(string text, Func<Task> onClick) =>
+        _toolStrip.AddAsyncButton(text, onClick, before: _actionsEnd);
+
+    protected void AddActions(params ToolStripItem[] items) => _toolStrip.InsertBefore(_actionsEnd, items);
 
     /// <summary>Nền gradient dọc tạo chiều sâu kiểu Steam (children vẫn vẽ đè lên trên).</summary>
     protected override void OnPaint(PaintEventArgs e)

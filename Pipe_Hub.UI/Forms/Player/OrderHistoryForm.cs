@@ -44,7 +44,7 @@ public class OrderHistoryForm : BaseCrudForm
                 (TopLevelControl as Pipe_Hub.UI.Forms.Main.MainForm)?.OpenSupportPage();
         };
         _pending.CheckedChanged += (_, _) => OnSearchChanged(_txtSearch.Text);
-        _toolStrip.Items.Insert(3, _admin ? _pending : help);
+        AddActions(_admin ? _pending : help);
         Load += (_, _) =>
         {
             WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "đơn hàng", "Tìm mã đơn, game, trạng thái", "Không có đơn hàng phù hợp", _admin ? WorkspaceStyle.AdminWidth : 1200);

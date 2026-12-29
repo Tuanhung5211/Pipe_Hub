@@ -5,7 +5,7 @@ using Pipe_Hub.BLL.Interfaces;
 
 namespace Pipe_Hub.UI.Forms.Player;
 
-internal enum DownloadPhase { Waiting, Running, Pausing, Paused, Failed, Complete }
+internal enum DownloadPhase { Waiting, Running, Pausing, Paused, Failed, Discarding, Complete }
 
 internal sealed class DownloadJob(int gameId, string title, GamePackage package)
 {
@@ -19,7 +19,8 @@ internal sealed class DownloadJob(int gameId, string title, GamePackage package)
     public int Percent { get; set; }
     public string? Error { get; set; }
     public DownloadPhase Phase { get; set; }
-    public bool Busy => Phase is DownloadPhase.Running or DownloadPhase.Waiting or DownloadPhase.Pausing;
+    public bool Busy => Phase is DownloadPhase.Running or DownloadPhase.Waiting or DownloadPhase.Pausing or DownloadPhase.Discarding;
+    public bool CanPause => Phase is DownloadPhase.Running or DownloadPhase.Waiting;
     public string Status => Phase switch
     {
         DownloadPhase.Waiting => "Trong hàng đợi",
@@ -28,6 +29,7 @@ internal sealed class DownloadJob(int gameId, string title, GamePackage package)
         DownloadPhase.Pausing => "Đang tạm dừng",
         DownloadPhase.Paused => "Đã tạm dừng",
         DownloadPhase.Failed => "Tải lỗi",
+        DownloadPhase.Discarding => "Đang hủy tải",
         _ => Updated != null ? "Đã cập nhật" : "Đã tải về"
     };
     internal TaskCompletionSource<bool> Completion { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -43,6 +45,9 @@ internal sealed class DownloadQueue(Func<int, bool> inUse) : IDisposable
     private CancellationTokenSource? _active;
     private bool _disposed;
     public DownloadJob? Find(int gameId) => _jobs.FirstOrDefault(j => j.GameId == gameId);
+
+    private static int PartialPercent(GamePackage package, long bytes) =>
+        package.Bytes <= 0 ? 0 : (int)Math.Clamp(100d * bytes / package.Bytes, 0, 100);
 
     // Scan once per login. Library and Downloads refresh this list when local settings change.
     // Ownership and the current package are still checked by the service before each update.
@@ -88,17 +93,31 @@ internal sealed class DownloadQueue(Func<int, bool> inUse) : IDisposable
         var old = Find(id);
         if (old?.Busy == true) return;
         if (old != null && (old.Package != state.Available ||
-            (old.Phase == DownloadPhase.Complete && !state.Downloaded)))
+            (old.Phase == DownloadPhase.Complete && (!state.Downloaded || state.ResumeBytes > 0))))
         {
             _jobs.Remove(old);
             Changed?.Invoke(old);
             old = null;
         }
-        if (state.Available is not { } package || old != null ||
-            (!state.Downloaded && state.ResumeBytes == 0)) return;
+        if (state.Available is not { } package) return;
+        if (old != null)
+        {
+            // Giữ lượt đã tạm dừng trước khi tải byte đầu tiên. Tiến độ lấy từ tệp thực.
+            if (old.Phase is DownloadPhase.Paused or DownloadPhase.Failed)
+            {
+                int percent = PartialPercent(package, state.ResumeBytes);
+                if (old.Percent != percent)
+                {
+                    old.Percent = percent;
+                    Changed?.Invoke(old);
+                }
+            }
+            return;
+        }
+        if (!state.Downloaded && state.ResumeBytes == 0) return;
         var job = new DownloadJob(id, title, package)
         {
-            Percent = state.ResumeBytes > 0 ? (int)(state.ResumeBytes * 100 / package.Bytes) : 100,
+            Percent = state.ResumeBytes > 0 ? PartialPercent(package, state.ResumeBytes) : 100,
             Phase = state.ResumeBytes > 0 ? DownloadPhase.Paused : DownloadPhase.Complete
         };
         _jobs.Add(job);
@@ -109,6 +128,7 @@ internal sealed class DownloadQueue(Func<int, bool> inUse) : IDisposable
     {
         if (_disposed) return Task.FromResult(false);
         var job = Find(id);
+        if (job?.Phase == DownloadPhase.Discarding) return Task.FromResult(false);
         if (job?.Busy == true)
             return job.Package == package ? job.Completion.Task : Task.FromResult(false);
         if (job != null) _jobs.Remove(job);
@@ -144,9 +164,21 @@ internal sealed class DownloadQueue(Func<int, bool> inUse) : IDisposable
 
     public async Task DiscardAsync(DownloadJob job, IGamePackageService service)
     {
-        if (job.Busy || job.Phase == DownloadPhase.Complete) return;
-        await service.DiscardPartialAsync(job.GameId, job.Package);
-        if (!_disposed && !job.Busy && _jobs.Remove(job)) Changed?.Invoke(job);
+        if (_disposed || job.Busy || job.Phase == DownloadPhase.Complete || Find(job.GameId) != job) return;
+        var previous = job.Phase;
+        job.Phase = DownloadPhase.Discarding;
+        try
+        {
+            Changed?.Invoke(job);
+            await service.DiscardPartialAsync(job.GameId, job.Package);
+            _jobs.Remove(job);
+        }
+        finally
+        {
+            // Nếu xóa tệp thất bại, người dùng vẫn có thể tiếp tục hoặc thử lại.
+            job.Phase = previous;
+            if (!_disposed) Changed?.Invoke(job);
+        }
     }
 
     private async Task PumpAsync(IGamePackageService service)
@@ -208,7 +240,7 @@ internal sealed class DownloadQueue(Func<int, bool> inUse) : IDisposable
                 try
                 {
                     var state = await service.GetStateAsync(job.GameId);
-                    job.Percent = state.Available == job.Package ? (int)(100 * state.ResumeBytes / job.Package.Bytes) : 0;
+                    job.Percent = state.Available == job.Package ? PartialPercent(job.Package, state.ResumeBytes) : 0;
                 }
                 catch (Exception e) { Serilog.Log.Warning(e, "Không đọc được tiến độ"); }
             }

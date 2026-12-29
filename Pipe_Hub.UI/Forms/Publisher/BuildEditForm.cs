@@ -31,17 +31,20 @@ public class BuildEditForm : Form
     private ErrorProvider _errorProvider = null!;
 
     public BuildEditForm(IBuildService buildService, int gameId, BuildDto? existingBuild = null)
+        : this(buildService, gameId, existingBuild, existingBuild?.GameTitle) { }
+
+    internal BuildEditForm(IBuildService buildService, int gameId, BuildDto? existingBuild, string? gameTitle)
     {
         _buildService = buildService;
         _gameId = gameId;
         _existingBuild = existingBuild;
         _isEdit = existingBuild is not null;
 
-        InitializeComponents();
+        InitializeComponents(gameTitle);
         FrostyTheme.ApplyAll(this); // T12 Buoc 3: dong bo theme quan tri (giu kieu quan tri, khong doi bo cuc)
     }
 
-    private void InitializeComponents()
+    private void InitializeComponents(string? gameTitle)
     {
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -63,7 +66,12 @@ public class BuildEditForm : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var height in new[] { 46, 40, 40, 0, 42, 68, 44 })
             table.RowStyles.Add(height == 0 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.Absolute, height));
-        var heading = new Label { Text = Text, Font = fonts.DetailTitle, Dock = DockStyle.Fill, ForeColor = FrostyTheme.StoreWhite };
+        var heading = new Label
+        {
+            Text = string.IsNullOrWhiteSpace(gameTitle) ? Text : $"{Text}   ·   {gameTitle}",
+            Font = fonts.DetailTitle, Dock = DockStyle.Fill, ForeColor = FrostyTheme.StoreWhite,
+            AutoEllipsis = true, UseMnemonic = false
+        };
         table.Controls.Add(heading, 0, 0);
         table.SetColumnSpan(heading, 2);
         void Field(int row, string title, Control input)
@@ -88,7 +96,7 @@ public class BuildEditForm : Form
         Field(3, "Ghi chú cập nhật", _txtPatchNotes);
         _txtFilePath = new TextBox
         {
-            ReadOnly = true, Text = _existingBuild?.PackageName ?? "",
+            ReadOnly = true, Text = _existingBuild is { PackageHash: not null } ? PackageDisplay.FileSummary(_existingBuild) : "",
             PlaceholderText = "Chưa có bộ cài · chỉ đăng ghi chú"
         };
         var file = new Panel();
@@ -98,8 +106,21 @@ public class BuildEditForm : Form
             using var dialog = new OpenFileDialog { Title = "Chọn bộ cài để tải lên", CheckFileExists = true,
                 Filter = "Bộ cài Windows và game ZIP|*.exe;*.msi;*.zip" };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            _uploadPath = dialog.FileName;
-            _txtFilePath.Text = $"{dialog.SafeFileName}   ·   {PackageDisplay.Size(new FileInfo(dialog.FileName).Length)}";
+            try
+            {
+                long size = new FileInfo(dialog.FileName).Length;
+                if (size is <= 0 or > 1073741824)
+                {
+                    MessageBox.Show(this, "Chọn tệp có dữ liệu và không vượt quá 1 GiB.", Text);
+                    return;
+                }
+                _uploadPath = dialog.FileName;
+                _txtFilePath.Text = $"{dialog.SafeFileName}   ·   {PackageDisplay.Size(size)}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, "Không đọc được tệp. Kiểm tra quyền truy cập và chọn lại.", Text);
+            }
         };
         _txtFilePath.Dock = DockStyle.Fill;
         file.Controls.AddRange([_txtFilePath, browse]);
@@ -107,7 +128,9 @@ public class BuildEditForm : Form
         var hint = new Label
         {
             Dock = DockStyle.Fill, ForeColor = FrostyTheme.TextMuted,
-            Text = "Lưu nháp sẽ tải tệp lên (EXE, MSI, ZIP tối đa 1 GiB). ZIP có nhiều tệp chạy cần game.exe ở thư mục gốc. Chỉ bản Stable đã phát hành mới cho phép tải về."
+            Text = _existingBuild?.ApprovedAt != null
+                ? "Bộ cài đã được duyệt. Nếu lưu thay đổi, bạn cần gửi duyệt lại. Giữ nguyên tệp nếu chỉ sửa ghi chú."
+                : "Chọn EXE, MSI hoặc ZIP tối đa 1 GiB. ZIP có nhiều tệp chạy cần game.exe ở thư mục gốc. Chỉ bản Stable đã phát hành mới cho phép tải về."
         };
         table.Controls.Add(hint, 0, 5);
         table.SetColumnSpan(hint, 2);
@@ -142,6 +165,17 @@ public class BuildEditForm : Form
         var version = _txtVersion.Text.Trim();
         var channel = _cboChannel.SelectedItem?.ToString() ?? "Stable";
         var patchNotes = _txtPatchNotes.Text.Trim();
+        if (_existingBuild != null && _uploadPath == null &&
+            version == _existingBuild.Version && channel == _existingBuild.Channel &&
+            patchNotes.ReplaceLineEndings() == (_existingBuild.PatchNotes ?? "").Trim().ReplaceLineEndings())
+        {
+            DialogResult = DialogResult.Cancel;
+            return;
+        }
+        if (_existingBuild?.ApprovedAt != null && MessageBox.Show(this,
+            $"Lưu thay đổi cho {_existingBuild.GameTitle} {_existingBuild.Version} sẽ đưa bộ cài về bản nháp. Bạn cần gửi duyệt lại trước khi phát hành. Tiếp tục?",
+            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
         var filePath = _existingBuild?.FilePath;
         using var cts = new CancellationTokenSource();
         _saving = cts;

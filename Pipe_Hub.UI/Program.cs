@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Pipe_Hub.BLL.Extensions;
@@ -57,44 +56,7 @@ internal static class Program
                     // Đăng ký DbContextFactory + Services qua BLL
                     services.AddPipeHubServices(context.Configuration);
 
-                    // Đăng ký Forms (UI)
-                    services.AddTransient<Pipe_Hub.UI.Forms.Auth.LoginForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Auth.RegisterForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Auth.ChangePasswordForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Main.MainForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.StoreForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.SearchForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.CartForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.MyNotificationsForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.WishlistForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.StorefrontForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.AiSpecsForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.SupportForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.WalletForm>();
-                    services.AddTransient<Pipe_Hub.UI.Controls.ReviewPanel>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.LibraryForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.OrderHistoryForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.ProfileForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Player.PlayerAchievementForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.UserManagementForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.UserEditForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.CategoryForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.ApprovalForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.PackageApprovalForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.TopUpApprovalForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.GameManagementForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.BuildForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.KeyGeneratorForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.PricingForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.StorePageForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.LogViewerForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.SystemConfigForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Admin.NotificationForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.AchievementForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Publisher.MarketingPaymentForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.ReportForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.ChatForm>();
-                    services.AddTransient<Pipe_Hub.UI.Forms.Shared.ControlsDemoForm>();
+                    services.AddPipeHubForms();
                 })
                 .Build();
 

@@ -46,8 +46,8 @@ public class BuildForm : BaseCrudForm
             _txtSearch.Clear();
             await LoadAsync(false);
         };
-        _toolStrip.Items.Insert(0, _games);
-        _toolStrip.Items.Insert(_toolStrip.Items.IndexOf(_btnRefresh), _createGame);
+        _toolStrip.InsertBefore(_btnAdd, _games);
+        _toolStrip.InsertBefore(_btnRefresh, _createGame);
         _createGame.Click += async (_, _) =>
         {
             using var dialog = new GameEditForm(_gameService);
@@ -91,14 +91,21 @@ public class BuildForm : BaseCrudForm
         {
             int Px(int n) => FrostyTheme.StorePixels(n, DeviceDpi);
             var fonts = FrostyTheme.StoreText(DeviceDpi);
-            WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "phiên bản", "Tìm phiên bản, ghi chú",
-                "Chưa có phiên bản phù hợp. Chọn game và tạo bản nháp để bắt đầu.", WorkspaceStyle.AdminWidth);
+            WorkspaceStyle.Table(this, Text, _toolStrip, _grid, "phiên bản", "Tìm bản, tệp, trạng thái",
+                "Không có phiên bản để hiển thị.", WorkspaceStyle.AdminWidth);
             _games.Width = Px(235);
+            _games.ComboBox.AccessibleName = "Game cần phát hành";
+            _games.Overflow = _txtSearch.Overflow = ToolStripItemOverflow.Never;
+            _grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCellsExceptHeaders;
+            _grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            _grid.DefaultCellStyle.Padding = new Padding(Px(8), Px(8), Px(8), Px(8));
             _games.DropDownWidth = Px(350);
             row.Height = Px(66);
             row.Padding = new Padding(Px(16), Px(12), Px(14), Px(12));
             notes.Padding = new Padding(Px(16));
-            notes.Height = Px(152);
+            void FitNotes() => notes.Height = Math.Clamp(ClientSize.Height / 3, Px(142), Px(210));
+            ClientSizeChanged += (_, _) => FitNotes();
+            FitNotes();
             _publish.Width = Px(174);
             _schedule.Width = Px(122);
             _schedule.Font = fonts.Nav;
@@ -109,8 +116,10 @@ public class BuildForm : BaseCrudForm
             _caption.ForeColor = FrostyTheme.Accent;
             _preview.BackColor = notes.BackColor;
             DarkScrollPanel.ApplyDarkScrollTheme(_preview);
-            foreach (string name in new[] { "Phiên bản", "Kênh", "Trạng thái", "Ngày tạo", "Ngày phát hành", "Bộ cài" })
-                _grid.Columns.Add(name, name);
+            foreach (var (name, weight) in new[] { ("Phiên bản", 13), ("Kênh", 10), ("Trạng thái", 16),
+                ("Ngày tạo", 17), ("Hẹn / Phát hành", 17), ("Bộ cài", 27) })
+                _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = name, FillWeight = weight });
+            UpdateActions();
             await OnRefreshClickedAsync();
         };
     }
@@ -127,7 +136,8 @@ public class BuildForm : BaseCrudForm
             game.Status == "Pending" ? "Đang chờ Admin duyệt game. Bạn vẫn có thể chuẩn bị bản nháp." :
             submit ? "Gửi game cho Admin duyệt trước khi công bố phiên bản." :
             game.Status != "Approved" ? "Game chưa được duyệt." :
-            build == null ? "Tạo hoặc chọn bản nháp để phát hành." :
+            build == null && _allBuilds.Count > 0 ? "Không có bản phù hợp. Hãy đổi từ khóa tìm kiếm." :
+            build == null ? "Tạo bản nháp để phát hành." :
             Released(build) ? "Đã công bố. Tạo bản nháp mới để cập nhật." :
             build.ScheduledAt != null ? $"Đã hẹn giờ {build.ScheduledAt.Value.ToLocalTime():dd/MM/yyyy HH:mm}" :
             build.PendingReview ? "Bộ cài đang chờ Admin duyệt." :
@@ -135,20 +145,37 @@ public class BuildForm : BaseCrudForm
             string.IsNullOrWhiteSpace(build.PatchNotes) ? "Bổ sung ghi chú trước khi phát hành." : null;
         _publish.Enabled = !_loading && !_saving && (submit || reason == null);
         bool review = build is { PackageHash: not null, ApprovedAt: null };
-        _publish.Text = submit ? "Gửi duyệt game" : review ? "Gửi duyệt bộ cài" : "Phát hành";
+        _publish.Text = submit ? "Gửi duyệt game" : build?.PendingReview == true ? "Đang chờ duyệt" :
+            Released(build) ? "Đã phát hành" : review ? "Gửi duyệt bộ cài" :
+            build is { PackageHash: null, Channel: "Stable" } ? "Đăng ghi chú" : "Phát hành";
         _schedule.Visible = build?.ScheduledAt != null || (!review && reason == null);
         _schedule.Text = build?.ScheduledAt != null ? "Hủy lịch" : "Hẹn giờ";
         _schedule.Enabled = !_loading && !_saving;
         if (reason == null && review) reason = "Gửi bộ cài Stable cho Admin kiểm duyệt.";
         _btnAdd.Enabled = game != null;
         _btnDelete.Enabled = _btnEdit.Enabled = build is { PendingReview: false, ScheduledAt: null } && !Released(build);
-        var stock = game is { Price: > 0 } ? $"    •    Mã key tuỳ chọn {game.AvailableKeys:N0}" : "";
-        _status.Text = game == null ? reason : $"{GameManagementForm.Status(game)}{stock}    •    {reason ?? "Sẵn sàng công bố bản Stable."}";
-        _caption.Text = build == null ? "GHI CHÚ PHÁT HÀNH" : $"GHI CHÚ    /    {game?.Title}    /    {build.Version}";
-        _preview.Text = build?.Rejection != null ? $"Admin yêu cầu sửa — {build.Rejection}\r\n{build.PatchNotes}" : build?.PatchNotes ?? game?.ReviewFeedback ?? (game == null
-            ? "Chọn Thêm game để tạo trang sản phẩm."
-            : "Tạo bản nháp Stable, nhập ghi chú và gửi game cho Admin duyệt. Sau khi duyệt, chọn Phát hành để công bố phiên bản.");
+        _status.Text = game == null ? reason :
+            $"{GameManagementForm.Status(game)}    ·    {reason ?? (build?.PackageHash == null ? "Chỉ đăng ghi chú. Bộ cài hiện tại không thay đổi." : "Sẵn sàng phát hành.")}";
+        _caption.Text = build == null ? game?.Title ?? "THÔNG TIN PHÁT HÀNH" :
+            $"{build.GameTitle}    /    {build.Version}    /    {build.Channel}    ·    {State(build)}";
+        if (game is { Price: > 0, AvailableKeys: int keys })
+            _caption.Text += $"    ·    {keys:N0} mã tùy chọn";
+        if (build != null)
+            _preview.Text = PackageDisplay.Details(build, game?.ReviewFeedback);
+        else if (_allBuilds.Count > 0)
+        {
+            var feedback = string.IsNullOrWhiteSpace(game?.ReviewFeedback) ? "" : $"Phản hồi về game   ·   {game.ReviewFeedback}\r\n";
+            _preview.Text = feedback + "Xóa từ khóa để xem lại toàn bộ phiên bản.";
+        }
+        else
+            _preview.Text = game?.ReviewFeedback ?? (game == null ? "Chọn Thêm game để tạo trang sản phẩm." :
+                "Chọn Tạo bản nháp để nhập phiên bản và ghi chú. Muốn người chơi tải game, hãy đính kèm bộ cài Stable và gửi duyệt.");
     }
+
+    private static string State(BuildDto build) => Released(build) ? "Đã phát hành" :
+        build.Channel == "Beta" ? "Thử nghiệm" : build.ScheduledAt.HasValue ? "Đã hẹn giờ" :
+        build.PendingReview ? "Chờ duyệt" : build.Rejection != null ? "Cần sửa" :
+        build.ApprovedAt.HasValue ? "Đã duyệt" : "Bản nháp";
 
     protected override async void OnAddClicked() => await EditAsync(null);
 
@@ -160,7 +187,7 @@ public class BuildForm : BaseCrudForm
     private async Task EditAsync(BuildDto? build)
     {
         if (Game is not { } game || _saving || _loading) return;
-        using var dialog = new BuildEditForm(_buildService, game.Id, build);
+        using var dialog = new BuildEditForm(_buildService, game.Id, build, game.Title);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         _txtSearch.Clear();
         await LoadAsync(true, dialog.SavedId);
@@ -192,11 +219,10 @@ public class BuildForm : BaseCrudForm
                 await SaveAsync(() => _buildService.SubmitPackageAsync(build.Id, build.UpdatedAt));
             return;
         }
-        string warning = "";
-        string file = build.PackageBytes.HasValue
-            ? $"Người sở hữu game sẽ tải được {build.PackageName} ({PackageDisplay.Size(build.PackageBytes.Value)})."
+        string file = build.PackageHash != null
+            ? $"Người sở hữu game sẽ tải được {PackageDisplay.FileSummary(build)}."
             : "Chỉ đăng ghi chú. Bộ cài hiện tại sẽ được giữ nguyên.";
-        if (!Confirm($"Phát hành {game.Title} phiên bản {build.Version}?\n{file}\n\nGhi chú sẽ hiển thị trên cửa hàng và người sở hữu hoặc yêu thích game sẽ nhận thông báo. Bản đã phát hành không thể sửa hoặc xóa.{warning}")) return;
+        if (!Confirm($"Phát hành {game.Title} phiên bản {build.Version}?\n{file}\n\nGhi chú sẽ hiển thị trên cửa hàng và người sở hữu hoặc yêu thích game sẽ nhận thông báo. Bản đã phát hành không thể sửa hoặc xóa.")) return;
         await SaveAsync(() => _buildService.PublishAsync(build.Id, build.UpdatedAt));
     }
 
@@ -257,23 +283,23 @@ public class BuildForm : BaseCrudForm
 
     private void Bind(int? selectedId)
     {
-        var term = _txtSearch.Text.Trim();
+        var term = StoreSearch.Normalize(_txtSearch.Text);
         static DateTime Local(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
         _grid.Rows.Clear();
         foreach (var build in _allBuilds)
         {
-            if (!build.Version.Contains(term, StringComparison.OrdinalIgnoreCase) &&
-                build.PatchNotes?.Contains(term, StringComparison.OrdinalIgnoreCase) != true) continue;
-            string status = Released(build) ? "Đã phát hành" : build.Channel == "Beta" ? "Thử nghiệm" :
-                build.ScheduledAt.HasValue ? "Đã hẹn giờ" : build.PendingReview ? "Chờ duyệt" :
-                build.Rejection != null ? "Cần sửa" : build.ApprovedAt.HasValue ? "Đã duyệt" : "Bản nháp";
+            var status = State(build);
+            if (term.Length > 0 && !StoreSearch.Normalize(
+                $"{build.Version} {build.Channel} {status} {build.PackageName} {build.PatchNotes} {build.Rejection}").Contains(term)) continue;
             var index = _grid.Rows.Add(build.Version, build.Channel, status, Local(build.CreatedAt),
                 (build.ScheduledAt ?? build.ReleasedAt) is DateTime date ? Local(date) : DBNull.Value,
-                build.PackageBytes.HasValue ? $"{Path.GetExtension(build.PackageName)?.TrimStart('.').ToUpperInvariant()} · {PackageDisplay.Size(build.PackageBytes.Value)}" : "Chỉ ghi chú");
+                build.PackageHash == null ? "Chỉ ghi chú" : PackageDisplay.FileSummary(build));
             var row = _grid.Rows[index];
             row.Tag = build;
             row.Cells[5].ToolTipText = build.PackageName ?? "Không thay đổi bộ cài của người chơi";
-            row.Cells[2].Style.ForeColor = Released(build) ? FrostyTheme.Lime : FrostyTheme.Accent;
+            row.Cells[2].Style.ForeColor = row.Cells[2].Style.SelectionForeColor =
+                build.Rejection != null ? FrostyTheme.InputError : Released(build) ? FrostyTheme.Lime : FrostyTheme.Accent;
+            row.Cells[4].Style.NullValue = "—";
             row.Cells[3].Style.Format = row.Cells[4].Style.Format = "dd/MM/yyyy HH:mm";
             if (build.Id == selectedId) _grid.CurrentCell = row.Cells[0];
         }

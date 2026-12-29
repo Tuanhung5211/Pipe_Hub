@@ -43,6 +43,7 @@ public static class ServiceCollectionExtensions
             services.AddSingleton(DemoPayments.ForLocalDatabase(connectionString));
         services.AddTransient<ICartService, CartService>();
         services.AddTransient<ISearchService, SearchService>();
+        services.AddTransient<IMarketService, MarketService>();
         services.AddTransient<IInGameItemService, InGameItemService>();
 
         // ===== Services nhóm Admin (Transient) =====

@@ -58,17 +58,10 @@ public class LogViewerForm : BaseCrudForm
         _btnFilter.DisplayStyle = ToolStripItemDisplayStyle.Text;
         _btnFilter.Click += async (s, e) => await OnRefreshClickedAsync();
 
-        // Chèn trước nút "Làm mới"
-        var refreshIndex = _toolStrip.Items.IndexOf(_btnRefresh);
-        if (refreshIndex < 0) refreshIndex = _toolStrip.Items.Count;
-
-        _toolStrip.Items.Insert(refreshIndex, new ToolStripLabel("Từ:"));
-        _toolStrip.Items.Insert(refreshIndex + 1, new ToolStripControlHost(_dtpFrom));
-        _toolStrip.Items.Insert(refreshIndex + 2, new ToolStripLabel("Đến:"));
-        _toolStrip.Items.Insert(refreshIndex + 3, new ToolStripControlHost(_dtpTo));
-        _toolStrip.Items.Insert(refreshIndex + 4, new ToolStripLabel("Hành động:"));
-        _toolStrip.Items.Insert(refreshIndex + 5, _txtAction);
-        _toolStrip.Items.Insert(refreshIndex + 6, _btnFilter);
+        _toolStrip.InsertBefore(_btnRefresh,
+            new ToolStripLabel("Từ:"), new ToolStripControlHost(_dtpFrom),
+            new ToolStripLabel("Đến:"), new ToolStripControlHost(_dtpTo),
+            new ToolStripLabel("Hành động:"), _txtAction, _btnFilter);
     }
 
     protected override void OnAddClicked()

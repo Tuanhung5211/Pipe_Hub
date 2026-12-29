@@ -25,9 +25,7 @@ public class UserManagementForm : BaseCrudForm
 
         Text = "Quản lý người dùng";
         _btnDelete.Text = "Khóa / Mở khóa";
-        _toolStrip.Items.Insert(3, _remove);
-        _toolStrip.Items.Insert(4, _archive);
-        _toolStrip.Items.Insert(5, _publishAccess);
+        AddActions(_remove, _archive, _publishAccess);
         _remove.Click += async (_, _) => await ChangeArchiveAsync();
         _publishAccess.Click += async (_, _) => await TogglePublishAccessAsync();
         _archive.CheckedChanged += async (_, _) =>

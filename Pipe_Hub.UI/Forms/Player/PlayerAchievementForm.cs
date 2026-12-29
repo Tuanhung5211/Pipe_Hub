@@ -1,3 +1,4 @@
+using Pipe_Hub.UI.Controls;
 using Pipe_Hub.BLL.DTOs;
 using Pipe_Hub.BLL.Interfaces;
 using Pipe_Hub.UI.Helpers;
@@ -11,7 +12,7 @@ public class PlayerAchievementForm : Form
 {
     private readonly IAchievementService _achievementService;
 
-    private ToolStrip _toolStrip = null!;
+    private ActionToolStrip _toolStrip = null!;
     private ToolStripButton _btnRefresh = null!;
     private ToolStripTextBox _txtSearch = null!;
     private DataGridView _grid = null!;
@@ -42,10 +43,8 @@ public class PlayerAchievementForm : Form
         MinimumSize = new Size(700, 400);
 
         // ===== ToolStrip =====
-        _toolStrip = new ToolStrip { Dock = DockStyle.Top, GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(4) };
-
-        _btnRefresh = new ToolStripButton("Làm mới") { DisplayStyle = ToolStripItemDisplayStyle.Text };
-        _btnRefresh.Click += async (s, e) => await OnRefreshClickedAsync();
+        _toolStrip = new ActionToolStrip();
+        _btnRefresh = _toolStrip.AddAsyncButton("Làm mới", OnRefreshClickedAsync);
 
         _txtSearch = new ToolStripTextBox { Width = 200, ToolTipText = "Tìm theo tên thành tích" };
         _txtSearch.TextChanged += (s, e) =>
@@ -57,8 +56,7 @@ public class PlayerAchievementForm : Form
             });
         };
 
-        _toolStrip.Items.Add(_btnRefresh);
-        _toolStrip.Items.Add(new ToolStripSeparator());
+        _toolStrip.AddSeparator();
         _toolStrip.Items.Add(new ToolStripLabel("Tìm:"));
         _toolStrip.Items.Add(_txtSearch);
 
